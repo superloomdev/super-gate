@@ -15,7 +15,7 @@ from super_gate.app import App
 from super_gate.docker.client import DockerError
 from super_gate.runner import ToolError
 from super_gate.scan.findings import Report
-from super_gate.updates import log_scan, refresh_databases
+from super_gate.updates import log_scan, read_image, refresh_databases
 
 # === Types ===
 
@@ -129,7 +129,7 @@ def _scan_all(app: App, images: list[Running]) -> list[tuple[Running, Report | E
     results: list[tuple[Running, Report | Exception]] = []
     for item in images:
         try:
-            app.contents.read(app.servers[item.server], item.image, item.image_id)
+            read_image(app, app.servers[item.server], item.image, item.image_id)
             ready.append(item)
         except (DockerError, ToolError, OSError, ValueError, KeyError) as exc:
             results.append((item, exc))

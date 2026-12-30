@@ -13,7 +13,7 @@ from super_gate import names
 from super_gate.app import App
 from super_gate.compare import differences, reasons_against
 from super_gate.docker.client import DockerError
-from super_gate.docker.server import Container
+from super_gate.docker.server import Container, Server
 from super_gate.registry import RegistryError
 from super_gate.runner import ToolError
 from super_gate.scan.findings import Report
@@ -234,13 +234,13 @@ class Updates:
         # The server downloads exactly this version. The running container is not touched
         app, server = self._app, self._app.servers[move.server]
         move.new_id = server.download(move.image, move.digest)
-        app.contents.read(server, move.image, move.new_id)
+        read_image(app, server, move.image, move.new_id)
         new = self._scan(move, move.new_id, "new")
 
         # The running version is the measure. Without it, the new one must be clean
         old, change = None, {}
         try:
-            app.contents.read(server, move.image, move.old_id)
+            read_image(app, server, move.image, move.old_id)
             old = self._scan(move, move.old_id, "running")
             change = differences(app.contents.facts(move.old_id), app.contents.facts(move.new_id))
         except (DockerError, ToolError, OSError, ValueError, KeyError) as exc:
@@ -415,6 +415,23 @@ def refresh_databases(app: App) -> None:
     # A scan with a database of yesterday is still a scan
     for problem in app.scanner.refresh():
         app.log.write("database.failed", problem, "error")
+
+
+def read_image(app: App, server: Server, image: str, image_id: str) -> None:
+    """Reads an image that nobody has read before, and writes down that it did."""
+
+    # A large image takes a minute or more, so the log shows the progress
+    begin = time.monotonic()
+    if app.contents.read(server, image, image_id):
+        app.log.write(
+            "image.read",
+            f"Read the content of {image} on {server.name}",
+            image=image,
+            image_id=image_id,
+            server=server.name,
+            size_mb=app.contents.facts(image_id)["size_mb"],
+            seconds=round(time.monotonic() - begin),
+        )
 
 
 def log_scan(app: App, report: Report, which: str, server: str) -> None:

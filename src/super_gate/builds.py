@@ -23,7 +23,7 @@ from super_gate.docker.client import DockerError
 from super_gate.docker.server import Container, Server
 from super_gate.registry import RegistryError
 from super_gate.runner import ToolError
-from super_gate.updates import log_scan, refresh_databases
+from super_gate.updates import log_scan, read_image, refresh_databases
 
 # === Types ===
 
@@ -101,7 +101,7 @@ def _handle(app: App, name: str, spec: dict[str, Any], by_hand: bool) -> None:
     known = memory.get(name, {})
     old_id = mine[0].image_id
     refresh_databases(app)
-    app.contents.read(server, image, old_id)
+    read_image(app, server, image, old_id)
     running = app.scanner.scan(image, old_id)
 
     # Build for a new base, or now and then when the running image has a flaw
@@ -115,7 +115,7 @@ def _handle(app: App, name: str, spec: dict[str, Any], by_hand: bool) -> None:
     new_id = _build(server, name, app.settings.builds_dir / spec["folder"], bases)
 
     # The same gate as for every other image
-    app.contents.read(server, image, new_id)
+    read_image(app, server, image, new_id)
     report = app.scanner.scan(image, new_id)
     log_scan(app, report, "built", server.name)
     change = differences(app.contents.facts(old_id), app.contents.facts(new_id))

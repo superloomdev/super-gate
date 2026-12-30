@@ -23,7 +23,7 @@ from super_gate.scan.rules import RulesError
 from super_gate.scan.scanner import versions
 from super_gate.settings import SettingsError, load
 from super_gate.state import State, only_one
-from super_gate.updates import Updates, log_scan, refresh_databases
+from super_gate.updates import Updates, log_scan, read_image, refresh_databases
 
 # === Public API ===
 
@@ -185,7 +185,7 @@ def _scan(app: App, options: argparse.Namespace) -> int:
     try:
         refresh_databases(app)
         image_id = str(app.servers[name].image(options.image)["Id"])
-        app.contents.read(app.servers[name], options.image, image_id)
+        read_image(app, app.servers[name], options.image, image_id)
         result = app.scanner.scan(options.image, image_id)
     except (DockerError, ToolError) as exc:
         sys.stderr.write(f"The scan failed: {exc}\n")

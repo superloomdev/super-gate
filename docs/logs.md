@@ -62,6 +62,7 @@ Every line has the same six fields:
 | `update.failed` | the new version does not work | the update fields, `problem`, `back` |
 | `update.not_checked` | download or scan failed | the update fields, `problem` |
 | `compare.failed` | the running version could not be read | the update fields, `problem` |
+| `image.read` | an image was read for the first time | `size_mb`, `seconds`, `server` |
 | `image.scanned` | one version was scanned | `which`, `counts`, `flagged`, `tools`, `report` |
 | `image.deleted` | an old version left the disk | `image_id`, `server` |
 | `image.not_deleted` | an old version could not be deleted | `problem` |

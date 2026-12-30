@@ -1,0 +1,21 @@
+# One server. Super Gate uses the Docker socket of this machine.
+services:
+  super-gate:
+    image: ghcr.io/superloomdev/super-gate:latest
+    container_name: super-gate
+    restart: unless-stopped
+    environment:
+      - TZ=Europe/Berlin
+      - MODE=notify # Tells you about updates. Change it to update when you trust it
+      # - NOTIFY_URL=http://apprise:8000/notify/home
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - super-gate:/data
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  super-gate:

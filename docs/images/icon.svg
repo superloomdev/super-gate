@@ -1,0 +1,22 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <title>Super Gate</title>
+  <defs>
+    <linearGradient id="sky" x1="64" y1="32" x2="448" y2="480" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#2A3680"/>
+      <stop offset="1" stop-color="#141A3F"/>
+    </linearGradient>
+    <clipPath id="arch"><path d="M152 408 V236 a104 104 0 0 1 208 0 V408 Z"/></clipPath>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#sky)"/>
+  <!-- The gate is a weave: threads over and under, like the loom -->
+  <g clip-path="url(#arch)" stroke-width="22">
+    <path d="M152 186 H360 M152 246 H360" stroke="#7B9FFF"/>
+    <path d="M204 120 V296 M256 120 V296 M308 120 V296" stroke="#4F6BFF" stroke-linecap="round"/>
+    <path d="M190 186 H218 M294 186 H322 M242 246 H270" stroke="#7B9FFF"/>
+  </g>
+  <!-- The wall -->
+  <path d="M130 416 V236 a126 126 0 0 1 252 0 V416" stroke="#FFFFFF" stroke-width="36" stroke-linecap="round"/>
+  <!-- What may come in -->
+  <rect x="212" y="340" width="88" height="88" rx="18" fill="#5EE6A8"/>
+  <path d="M235 385 l15 15 l28 -31" stroke="#141A3F" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,9 @@
+[
+  {
+    "name": "home",
+    "portainer_url": "https://portainer.example.com",
+    "endpoint": 2,
+    "token_file": "/run/secrets/portainer_home",
+    "verify_tls": true
+  }
+]

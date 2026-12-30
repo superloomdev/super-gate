@@ -1,0 +1,18 @@
+# Machine and use-case specifics; never committed
+__dev__/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+build/
+dist/
+*.egg-info/
+.mypy_cache/
+.ruff_cache/
+
+# Data and secrets of a test run
+data/
+.env
+
+.DS_Store

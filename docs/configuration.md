@@ -10,7 +10,7 @@ are optional, and all are environment variables of the container.
 | `MODE` | `update` | `update` installs what passes. `notify` only tells you |
 | `CHECK_TIMES` | `00:00,06:00,12:00,18:00` | when it looks for new versions. `never` switches it off |
 | `AUDIT_TIMES` | `03:00` | when it scans everything that runs. `never` switches it off |
-| `MIN_AGE_H` | `0` | how many hours a new version must be known before it may come in |
+| `MIN_AGE_MINUTES` | `1440` | how many minutes a new version waits before it may come in. `1440` is 24 hours, `0` means no wait |
 | `NOTIFY_URL` | empty | where messages go, see [Messages](#messages) |
 | `TZ` | UTC | your time zone, for example `Asia/Kolkata` |
 
@@ -23,7 +23,7 @@ whatever the tag is called. A tag such as `postgres:18` moves too.
 |---|---|---|
 | `EXCLUDE_IMAGES` | empty | images to leave alone, such as `team/app,ghcr.io/other/*` |
 | `EXCLUDE_STACKS` | empty | names of Compose projects to leave alone |
-| `NOTIFY_IMAGES` | empty | images that you want to update by hand. You get a message |
+| `NOTIFY_IMAGES` | empty | images that you update by hand. They are scanned, and you get a message. This wins over a label that switches updates off |
 | `GROUPS` | empty | images that only work together: `team/app+team/worker,other/a+other/b` |
 
 A label on a container does the same for this one container:
@@ -34,9 +34,22 @@ A label on a container does the same for this one container:
 | `super-gate.mode=notify` | sends a message in place of an update |
 
 The labels `com.centurylinklabs.watchtower.enable=false` and
-`com.centurylinklabs.watchtower.monitor-only=true` work too. Super Gate never
-updates itself, an image named by its digest, or an image that was built on the
-server. For the last kind see [Your own images](builds.md).
+`com.centurylinklabs.watchtower.monitor-only=true` work too.
+
+## Apps that you update by hand
+
+Some apps must not be updated by a program: Portainer when Super Gate works
+through it, a VPN container that lends its network to others, or Super Gate
+itself.
+
+- They are scanned in every audit like all others.
+- When the registry has a new version, Super Gate scans it and tells you once.
+- `super-gate report` lists all of them, with the reason, whether a new version
+  waits, and their flaws.
+
+An image that was built on the server has no registry, so nobody can say whether
+a new version exists. It is scanned and listed. [Your own images](builds.md)
+shows how to update such images automatically.
 
 ## Scans and updates
 
@@ -65,15 +78,37 @@ server. For the last kind see [Your own images](builds.md).
 
 ## Messages
 
-Super Gate sends each message as JSON with `tag`, `title` and `body` to
-`NOTIFY_URL`. An [Apprise API](https://github.com/caronc/apprise-api) server
-understands this and hands it on to more than a hundred services.
+| Setting | Default | What it does |
+|---|---|---|
+| `NOTIFY_FORMAT` | `apprise` | the service behind `NOTIFY_URL`: `apprise`, `ntfy`, `discord` or `slack` |
+| `NOTIFY_TOKEN` | empty | a token, when the service wants one |
 
-| Tag | When |
+| Service | Address for `NOTIFY_URL` |
 |---|---|
-| `updates` | an update was installed, or waits for you |
+| [Apprise API](https://github.com/caronc/apprise-api) | `http://apprise:8000/notify/<key>`. It hands messages on to more than a hundred services |
+| [ntfy](https://ntfy.sh) | `https://ntfy.sh/<topic>` |
+| Discord | the webhook address of a channel |
+| Slack | the address of an incoming webhook |
+
+`NOTIFY_URL_FILE` and `NOTIFY_TOKEN_FILE` read the value from a file. Use them
+when the address is a secret.
+
+Try it:
+
+```bash
+docker exec super-gate super-gate notify
+```
+
+You see the message in your app.
+
+For each check you get at most one message of each kind, whatever the number of
+apps and servers. A failed update is told at once.
+
+| Tag for Apprise | When |
+|---|---|
+| `updates` | apps were updated, or a new version waits for your hands |
 | `info` | a version was blocked, or could not be checked three times in a row |
 | `critical` | an update failed, or a running image has a new flaw |
 
-Each blocked version and each flaw is told once. Put a secret address into a
-file and name it with `NOTIFY_URL_FILE`.
+Each blocked version, each version that waits for you and each flaw is told
+once.

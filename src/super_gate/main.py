@@ -79,6 +79,7 @@ def _parser() -> argparse.ArgumentParser:
     scan.add_argument("image")
     scan.add_argument("--server", default="", help="the server, when there is more than one")
     scan.add_argument("--json", action="store_true", help="print every finding")
+    commands.add_parser("notify", help="send a test message")
     show = commands.add_parser("report", help="show what happened")
     show.add_argument("--days", type=int, default=7)
     show.add_argument("--image", default="", help="everything about one image")
@@ -200,6 +201,16 @@ def _scan(app: App, options: argparse.Namespace) -> int:
     return 1 if result.flagged() else 0
 
 
+def _notify(app: App, _options: argparse.Namespace) -> int:
+    # The person sees whether the address works
+    body = "Messages from Super Gate arrive here.\n\n• An app and its server look like this"
+    if app.notifier.send("info", "Test from Super Gate", body):
+        return 0
+    if not app.settings.notify_url:
+        sys.stderr.write("NOTIFY_URL is empty, so no message is sent\n")
+    return 1
+
+
 _COMMANDS: dict[str, Callable[[App, argparse.Namespace], int]] = {
     "serve": _serve,
     "check": _check,
@@ -207,4 +218,5 @@ _COMMANDS: dict[str, Callable[[App, argparse.Namespace], int]] = {
     "audit": _audit,
     "build": _build,
     "scan": _scan,
+    "notify": _notify,
 }

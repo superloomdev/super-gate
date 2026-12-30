@@ -10,6 +10,7 @@ from typing import Any
 
 from super_gate import names
 from super_gate.events import read
+from super_gate.manual import READY
 
 # === Types ===
 
@@ -19,6 +20,7 @@ ENDS = {
     "update.failed": "Failed",
     "update.available": "Waits for you",
     "update.waiting": "Too fresh, waits",
+    "build.waiting": "Too fresh, waits",
     "build.not_installed": "Built, not installed",
 }
 Event = dict[str, Any]
@@ -44,6 +46,9 @@ def summary(data_dir: Path, days: int) -> str:
             ends[(event["data"].get("image", ""), event["data"].get("server", ""))] = event
     lines += ["", "## Updates", ""]
     lines += [_row(event) for event in ends.values()] or ["None."]
+
+    # Everything that a person has to do
+    lines += _by_hand(events)
 
     # The newest scan of each running image
     scans = _running(events)
@@ -100,6 +105,22 @@ def _running(events: list[Event]) -> list[Event]:
         elif event["event"] == "update.installed" and data.get("new_image_id"):
             running[data["image"]] = (data["image"], data["new_image_id"])
     return [scans[place] for place in running.values() if place in scans]
+
+
+def _by_hand(events: list[Event]) -> list[str]:
+    # The newest list, those with a new version first
+    last = next((e for e in reversed(events) if e["event"] == "manual.listed"), None)
+    apps = last["data"]["apps"] if last else []
+    counts = {e["data"]["image_id"]: e["data"]["counts"] for e in events if "counts" in e["data"]}
+    ready = sum(app["state"] == READY for app in apps)
+    lines = ["", f"## Updated by hand: {len(apps)}, with a new version: {ready}", ""]
+    for app in sorted(apps, key=lambda app: app["state"] != READY):
+        mark = f"**{app['state']}**" if app["state"] == READY else app["state"]
+        lines.append(
+            f"- `{app['image']}` on {app['server']}: {mark}. By hand, because {app['why']}. "
+            f"Flaws: {_counts(counts.get(app['image_id']))}"
+        )
+    return lines if apps else [*lines, "None."]
 
 
 def _row(event: Event) -> str:

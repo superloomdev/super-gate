@@ -15,6 +15,7 @@ from typing import Any
 # === Types ===
 
 SCANNERS = ("trivy", "grype", "osv")
+FORMATS = ("apprise", "ntfy", "discord", "slack")
 _TIME = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
 
@@ -49,7 +50,7 @@ class Settings:
     scan_workers: int
     health_wait_s: int
     stable_s: int
-    min_age_h: int
+    min_age_minutes: int
     keep_old_days: int
     log_format: str
     log_keep_days: int
@@ -58,6 +59,8 @@ class Settings:
     notify_images: tuple[str, ...]
     groups: tuple[tuple[str, ...], ...]
     notify_url: str = field(repr=False)
+    notify_format: str
+    notify_token: str = field(repr=False)
     rules_file: Path
     builds_dir: Path
 
@@ -71,12 +74,12 @@ class Settings:
             "check_times": list(self.check_times),
             "audit_times": list(self.audit_times),
             "scanners": list(self.scanners),
-            "min_age_h": self.min_age_h,
+            "min_age_minutes": self.min_age_minutes,
             "keep_old_days": self.keep_old_days,
             "exclude_images": list(self.exclude_images),
             "exclude_stacks": list(self.exclude_stacks),
             "notify_images": list(self.notify_images),
-            "notifications": bool(self.notify_url),
+            "notifications": self.notify_format if self.notify_url else "off",
         }
 
 
@@ -103,7 +106,7 @@ def load(env: Mapping[str, str]) -> Settings:
         scan_workers=_number(env, "SCAN_WORKERS", 4),
         health_wait_s=_number(env, "HEALTH_WAIT_S", 900),
         stable_s=_number(env, "STABLE_S", 30),
-        min_age_h=_number(env, "MIN_AGE_H", 0, least=0),
+        min_age_minutes=_number(env, "MIN_AGE_MINUTES", 1440, least=0),
         keep_old_days=_number(env, "KEEP_OLD_DAYS", 3, least=0),
         log_format=_choice(env, "LOG_FORMAT", "text", ("text", "json")),
         log_keep_days=_number(env, "LOG_KEEP_DAYS", 180),
@@ -112,6 +115,8 @@ def load(env: Mapping[str, str]) -> Settings:
         notify_images=_list(env, "NOTIFY_IMAGES"),
         groups=_groups(env),
         notify_url=_secret(env, "NOTIFY_URL"),
+        notify_format=_choice(env, "NOTIFY_FORMAT", "apprise", FORMATS),
+        notify_token=_secret(env, "NOTIFY_TOKEN"),
         rules_file=Path(env.get("RULES_FILE", "/config/rules.json")),
         builds_dir=Path(env.get("BUILDS_DIR", "/builds")),
     )

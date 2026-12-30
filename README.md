@@ -25,13 +25,16 @@ because it starts another program than the version before.
 
 ## What it does
 
-- Asks the registries for new versions, four times a day.
+- Asks the registries for new versions, four times a day, and lets each new
+  version wait for a day.
 - Downloads only a new version, by its exact digest, and does not start it.
 - Scans it, and compares it with the running version.
 - Keeps it out when it has more known flaws, a malicious package, new secrets,
   a dead base system, or **another start program**.
 - Installs it otherwise, and watches whether the app stays well.
 - Scans everything that already runs, once a day.
+- Tells you about apps that you must update by hand, and lists them in a report.
+- Sends messages through Apprise, ntfy, Discord or Slack.
 - Writes everything down in log files that a person or an AI agent can read.
 
 It has no web page, no database and no open port.
@@ -101,7 +104,7 @@ do not want that, set `SCANNERS=trivy,grype`.
 ## What it cannot do
 
 - It cannot find new malware that starts through the normal program and is in
-  no list yet. Waiting a day helps: `MIN_AGE_H=24`.
+  no list yet. That is why a new version waits for a day before it comes in.
 - A failed update is not undone by itself, because the app may have changed its
   data already. The message has the command to go back.
 - Whoever can use the Docker socket controls the server. Read

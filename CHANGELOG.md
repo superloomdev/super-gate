@@ -11,5 +11,8 @@ First version.
   worse than the running one.
 - Daily audit of everything that runs.
 - Works with a Docker socket or with several servers through Portainer.
+- Lets a new version wait for a day. The time is a setting in minutes.
+- Lists and tells apps that you update by hand.
+- Messages through Apprise, ntfy, Discord or Slack.
 - Builds your own images again when their base image is newer.
 - Log files in JSON Lines, made for AI agents, and the command `report`.

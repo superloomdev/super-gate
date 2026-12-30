@@ -205,14 +205,15 @@ class FakeNotifier(Notifier):
         """Begins without messages."""
 
         # Tag, title and body
-        super().__init__("", log)
+        super().__init__("", "apprise", "", log)
         self.sent: list[tuple[str, str, str]] = []
 
-    def send(self, tag: str, title: str, body: str) -> None:
+    def send(self, tag: str, title: str, body: str) -> bool:
         """Keeps one message."""
 
         # Nothing leaves the test
         self.sent.append((tag, title, body))
+        return True
 
 
 class World:
@@ -224,6 +225,7 @@ class World:
         # Times are short, because nothing here is slow
         self.folder = Path(tempfile.mkdtemp())
         base = {"DATA_DIR": str(self.folder), "HEALTH_WAIT_S": "1", "SCANNERS": "trivy"}
+        base["MIN_AGE_MINUTES"] = "0"
         base |= {"SERVERS_FILE": str(self.folder / "none"), "RULES_FILE": str(self.folder / "none")}
         self.settings: Settings = load({**base, **env})
         self.docker = FakeDocker()

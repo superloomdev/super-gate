@@ -32,8 +32,8 @@ class DocsTest(unittest.TestCase):
         self.assertEqual(used, listed - {"TZ"})
 
     def test_should_list_every_event(self) -> None:
-        kinds = "check|audit|update|image|build|flaw|server|registry|service|job|notify|database"
-        form = rf"(?:{kinds}|compare)\.[a-z_]+"
+        kinds = "audit|build|check|compare|database|flaw|image|job|manual|notify|registry"
+        form = rf"(?:{kinds}|server|service|update)\.[a-z_]+"
         used = set(re.findall(rf'"({form})"', CODE)) - {"image.tar"}
         listed = {name for name in table("logs.md") if re.fullmatch(form, name)}
         self.assertEqual(used, listed)

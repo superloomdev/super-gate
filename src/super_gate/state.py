@@ -14,7 +14,17 @@ from typing import Any
 
 # === Types ===
 
-PARTS = ("failed", "blocked", "first_seen", "previous", "known", "builds", "errors", "available")
+PARTS = (
+    "failed",
+    "blocked",
+    "first_seen",
+    "previous",
+    "known",
+    "builds",
+    "errors",
+    "available",
+    "judged",
+)
 
 
 class State:

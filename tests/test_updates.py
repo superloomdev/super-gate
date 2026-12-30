@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 import unittest
 
+from super_gate import report
 from super_gate.updates import Updates
 from tests.support import World, flaw
 
@@ -24,7 +25,9 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(world.docker.running("app")["Image"], new)
         self.assertEqual(len(world.docker.containers), 1)
         self.assertEqual(world.notifier.sent[0][0], "updates")
-        self.assertIn(f"docker tag {old} {APP}", world.notifier.sent[0][2])
+        self.assertIn(f"• {APP} on local", world.notifier.sent[0][2])
+        back = world.events("update.installed")[0]["data"]["back"]
+        self.assertEqual(back, f"docker tag {old} {APP}")
 
     def test_should_do_nothing_when_the_version_runs_already(self) -> None:
         world = World()
@@ -110,9 +113,19 @@ class BlockTest(unittest.TestCase):
         world.flaws = {new: [flaw()]}
         Updates(world.app).run("test")
         world.publish(APP, "b")
+        world.app.state.part("judged").clear()
         Updates(world.app).run("test")
         self.assertEqual(len(world.notifier.sent), 1)
         self.assertEqual(len(world.events("update.blocked")), 2)
+
+    def test_should_not_download_again_when_a_version_was_judged_today(self) -> None:
+        world = World()
+        old = world.docker.add_image("team/app", "a")
+        world.docker.add_container("app", APP, old)
+        world.flaws = {world.publish(APP, "b"): [flaw()]}
+        Updates(world.app).run("test")
+        self.assertEqual(Updates(world.app).run("test")["waiting"], 1)
+        self.assertEqual(world.docker.calls.count("POST /images/create"), 1)
 
     def test_should_install_when_a_person_approved_the_new_start(self) -> None:
         world = World()
@@ -224,19 +237,79 @@ class ChoiceTest(unittest.TestCase):
             self.assertEqual(world.notifier.sent[0][0], "updates")
 
     def test_should_wait_when_the_version_is_younger_than_the_setting(self) -> None:
-        world = World(MIN_AGE_H="24")
+        world = World(MIN_AGE_MINUTES="1440")
         self.assertEqual(self._one(world)["waiting"], 1)
         self.assertNotIn("POST /images/create", world.docker.calls)
         seen = world.app.state.part("first_seen")
         seen[next(iter(seen))] = time.time() - 25 * 3600
         self.assertEqual(Updates(world.app).run("test")["installed"], 1)
 
-    def test_should_never_replace_itself(self) -> None:
+    def test_should_only_tell_when_a_new_version_of_itself_exists(self) -> None:
         world = World()
         old = world.docker.add_image("superloomdev/super-gate", "a")
         world.docker.add_container("gate", "superloomdev/super-gate:latest", old)
         world.publish("superloomdev/super-gate:latest", "b")
-        self.assertEqual(Updates(world.app).run("test")["checked"], 0)
+        self.assertEqual(Updates(world.app).run("test")["installed"], 0)
+        self.assertEqual(world.notifier.sent[0][1], "Update by hand: 1 app")
+
+
+class ManualTest(unittest.TestCase):
+    """Apps that a person updates."""
+
+    def _states(self, world: World) -> dict[str, tuple[str, str]]:
+        # The list of the last run
+        apps = world.events("manual.listed")[-1]["data"]["apps"]
+        return {app["image"]: (app["state"], app["why"]) for app in apps}
+
+    def test_should_tell_once_when_a_chosen_image_has_an_off_label(self) -> None:
+        # A VPN container that must never be replaced alone, but that nobody should forget
+        world = World(NOTIFY_IMAGES="team/vpn")
+        old = world.docker.add_image("team/vpn", "a")
+        off = {"com.centurylinklabs.watchtower.enable": "false"}
+        world.docker.add_container("vpn", "team/vpn:latest", old, labels=off)
+        for _ in range(2):
+            world.publish("team/vpn:latest", "b")
+            Updates(world.app).run("test")
+        self.assertEqual(world.docker.running("vpn")["Image"], old)
+        self.assertEqual(len(world.notifier.sent), 1)
+        self.assertEqual(self._states(world)["team/vpn:latest"][0], "a new version waits for you")
+        text = report.summary(world.folder, 1)
+        self.assertIn("## Updated by hand: 1, with a new version: 1", text)
+
+    def test_should_list_an_image_when_it_was_built_on_the_server(self) -> None:
+        world = World()
+        image_id = world.docker.add_image("home/tool", "a")
+        world.docker.images[image_id]["RepoDigests"] = []
+        world.docker.add_container("tool", "home/tool:local", image_id)
+        Updates(world.app).run("test")
+        wanted = ("not checked", "it was built on the server")
+        self.assertEqual(self._states(world)["home/tool:local"], wanted)
+
+    def test_should_say_blocked_or_up_to_date_when_it_knows(self) -> None:
+        world = World(NOTIFY_IMAGES="team/*")
+        for name, letter in (("bad", "a"), ("same", "b")):
+            image_id = world.docker.add_image(f"team/{name}", letter)
+            world.docker.add_container(name, f"team/{name}:latest", image_id)
+        world.flaws = {world.publish("team/bad:latest", "c"): [flaw()]}
+        world.registry["team/same:latest"] = "sha256:" + "B" * 64
+        Updates(world.app).run("test")
+        states = {image: state for image, (state, _) in self._states(world).items()}
+        wanted = {"team/bad:latest": "a new version was blocked", "team/same:latest": "up to date"}
+        self.assertEqual(states, wanted)
+
+
+class MessageTest(unittest.TestCase):
+    """One message for a run, not one for each server."""
+
+    def test_should_send_one_message_when_many_apps_are_updated(self) -> None:
+        world = World()
+        for name, letter in (("one", "a"), ("two", "b")):
+            image_id = world.docker.add_image(f"team/{name}", letter)
+            world.docker.add_container(name, f"team/{name}:latest", image_id)
+            world.publish(f"team/{name}:latest", letter.replace("a", "c").replace("b", "d"))
+        Updates(world.app).run("test")
+        self.assertEqual([row[1] for row in world.notifier.sent], ["2 apps updated"])
+        self.assertIn("• team/one:latest on local\n• team/two:latest", world.notifier.sent[0][2])
 
 
 if __name__ == "__main__":

@@ -72,6 +72,8 @@ Run the first three before each commit.
 | `src/super_gate/updates.py` | the gate, from the question to the verification |
 | `src/super_gate/audit.py` | the daily scan of everything that runs |
 | `src/super_gate/builds.py` | images that the operator builds |
+| `src/super_gate/manual.py` | apps that a person updates by hand |
+| `src/super_gate/news.py`, `notify.py` | one message for a run, and how it is sent |
 | `src/super_gate/compare.py` | the decision. Change it only with a decision record |
 | `src/super_gate/docker/` | Docker API, Portainer, replacement of a container |
 | `src/super_gate/scan/` | one file for each scanner, rules, report |

@@ -9,11 +9,12 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from super_gate import names
+from super_gate import manual, names
 from super_gate.app import App
 from super_gate.compare import differences, reasons_against
 from super_gate.docker.client import DockerError
 from super_gate.docker.server import Container, Server
+from super_gate.news import News
 from super_gate.registry import RegistryError
 from super_gate.runner import ToolError
 from super_gate.scan.findings import Report
@@ -21,6 +22,7 @@ from super_gate.scan.findings import Report
 # === Types ===
 
 REPORT_AFTER_ERRORS = 3
+JUDGE_AGAIN_S = 23 * 3600
 
 
 @dataclass
@@ -76,6 +78,9 @@ class Updates:
         self._numbers: dict[str, int] = dict.fromkeys(
             ("checked", "new", "installed", "blocked", "failed", "waiting", "errors"), 0
         )
+        self._news = News()
+        self._running: list[tuple[str, Container]] = []
+        self._digests: dict[str, str] = {}
 
     def run(self, reason: str, only: str = "") -> dict[str, int]:
         """Checks all images, or one, and installs what may come in."""
@@ -93,12 +98,14 @@ class Updates:
             # Forget blocked versions of places that are up to date or gone
             if not only:
                 current = {move.key for move in moves}
-                for part in ("blocked", "available"):
+                for part in ("blocked", "available", "judged"):
                     table = app.state.part(part)
                     for key in [key for key in table if key not in current]:
                         table.pop(key)
                 self._delete_old_versions()
+                self._list_manual()
             app.state.save()
+            self._news.send(app.notifier)
             numbers = self._numbers
             app.log.write(
                 "check.finished",
@@ -125,7 +132,8 @@ class Updates:
             # A container counts when its image can change and no setting takes it out
             for container in running:
                 image = names.normal(container.image)
-                if not self._is_wanted(container) or (only and image != only):
+                self._running.append((name, container))
+                if not manual.is_checked(app, container) or (only and image != only):
                     continue
                 if image not in digests:
                     digests[image] = self._ask(image)
@@ -138,24 +146,13 @@ class Updates:
                 moves[place].containers.append(container)
 
         # Write down each find before anything happens
+        self._digests = digests
         self._numbers["checked"] = len(digests)
         self._numbers["new"] = len(moves)
         for move in moves.values():
             text = f"New version of {move.image} for {_list(move)} on {move.server}"
             app.log.write("update.found", text, **move.facts())
         return list(moves.values())
-
-    def _is_wanted(self, container: Container) -> bool:
-        # An image without a registry digest was built on the server
-        settings = self._app.settings
-        return not (
-            container.is_off
-            or not container.digests
-            or names.is_pinned(container.image)
-            or container.stack in settings.exclude_stacks
-            or names.matches(container.image, settings.exclude_images)
-            or self._app.is_own(container)
-        )
 
     def _ask(self, image: str) -> str:
         # A registry can be down for a while. Say so only when it lasts
@@ -192,7 +189,7 @@ class Updates:
                 text = f"{move.image} stays as it is, because this version already failed"
                 app.log.write("update.skipped", text, **move.facts())
                 return
-            if self._is_too_new(move):
+            if self._is_too_new(move) or self._was_judged(move):
                 return
 
         # Download, scan and compare each image. A problem ends the work on this group only
@@ -204,6 +201,11 @@ class Updates:
             self._count_error(group[0], exc)
             return
 
+        # Remember the answer, because a version that is not installed is found again next time
+        for move in group:
+            row = {"digest": move.digest, "old_id": move.old_id, "at": time.time()}
+            app.state.part("judged")[move.key] = row
+
         # One image that must stay out keeps its whole group out
         if any(against for _, against in verdicts):
             self._block(verdicts)
@@ -214,20 +216,38 @@ class Updates:
 
     def _asks_first(self, move: Move) -> bool:
         # A label or a setting wants a message in place of an update
-        by_name = names.matches(move.image, self._app.settings.notify_images)
-        return by_name or any(container.is_notify_only for container in move.containers)
+        app = self._app
+        by_name = names.matches(move.image, app.settings.notify_images)
+        return by_name or any(c.is_notify_only or app.is_own(c) for c in move.containers)
+
+    def _list_manual(self) -> None:
+        # The report shows them, so that nobody forgets them
+        rows = manual.rows(self._app, self._running, self._digests)
+        waiting = sum(row["state"] == manual.READY for row in rows)
+        text = f"{len(rows)} apps are updated by hand, {waiting} have a new version"
+        self._app.log.write("manual.listed", text, apps=rows)
 
     def _is_too_new(self, move: Move) -> bool:
-        # Most poisoned versions are found within a day, so waiting is a protection
-        seen, limit_s = self._app.state.part("first_seen"), self._app.settings.min_age_h * 3600
-        first = seen.setdefault(f"{move.image}@{move.digest}", time.time())
-        age_s = time.time() - float(first)
-        if age_s >= limit_s or move.image == self._approved:
+        # A person who approved a version does not want to wait
+        left = self._app.minutes_to_wait(move.image, move.digest)
+        if not left or move.image == self._approved:
             return False
         self._numbers["waiting"] += 1
-        hours = round((limit_s - age_s) / 3600, 1)
-        text = f"{move.image} waits {hours} more hours, because the new version is very fresh"
-        self._app.log.write("update.waiting", text, **move.facts(), hours_left=hours)
+        text = f"{move.image} on {move.server} waits {left} more minutes, because it is very fresh"
+        self._app.log.write("update.waiting", text, **move.facts(), minutes_left=left)
+        return True
+
+    def _was_judged(self, move: Move) -> bool:
+        # The same version against the same version gives the same answer, so a new download would
+        # be a waste. After a day the flaw databases may know more
+        row = self._app.state.part("judged").get(move.key, {})
+        same = row.get("digest") == move.digest and row.get("old_id") == move.old_id
+        fresh = time.time() - float(row.get("at", 0)) < JUDGE_AGAIN_S
+        if not (same and fresh) or move.image == self._approved:
+            return False
+        self._numbers["waiting"] += 1
+        text = f"{move.image} on {move.server} still waits. This version was scanned today"
+        self._app.log.write("update.skipped", text, **move.facts())
         return True
 
     def _judge(self, move: Move) -> list[str]:
@@ -287,9 +307,7 @@ class Updates:
                 "update.blocked", text, "warning", **move.facts(), why=against, report=report
             )
             if not told:
-                body = "The old version keeps running.\nWhy: " + "\n- ".join(["", *against])
-                title = f"Blocked: {move.image} ({move.server})"
-                app.notifier.send("info", title, body.replace("Why: \n", "Why:\n", 1))
+                self._news.add("blocked", move.image, move.server, against)
 
     def _tell(self, group: list[Move]) -> None:
         # The scan is done, a person decides
@@ -301,8 +319,7 @@ class Updates:
             app.log.write("update.available", text, **move.facts())
             if told.get(move.key) != move.digest:
                 told[move.key] = move.digest
-                body = f"It passed the gate and is not installed. Containers: {_list(move)}"
-                app.notifier.send("updates", f"New version: {move.image} ({move.server})", body)
+                self._news.add("by_hand", move.image, move.server)
 
     def _install(self, group: list[Move]) -> None:
         # What was sick before the update does not count against it
@@ -323,7 +340,7 @@ class Updates:
         except (DockerError, ValueError, KeyError) as exc:
             problem = str(exc)
 
-        # The way back is part of every message
+        # The way back stands in the log
         seconds = round(time.monotonic() - begin)
         for move in group:
             back = f"docker tag {move.old_id} {move.image}"
@@ -338,23 +355,22 @@ class Updates:
                 self._numbers["installed"] += 1
                 text = f"Installed {move.image} on {move.server}. It runs and stays well"
                 app.log.write("update.installed", text, **move.facts(), seconds=seconds, back=back)
-        undo = "\n".join(f"docker tag {move.old_id} {move.image}" for move in group)
-        undo = (
-            f"\nTo go back, run this on {first.server} and deploy again without a download:\n{undo}"
-        )
+        # A failure cannot wait for the end of the run, and it needs the way back
         if problem:
+            undo = "\n".join(f"docker tag {move.old_id} {move.image}" for move in group)
             body = (
-                f"Problem: {problem}\nIt is not tried again until there is a newer version.{undo}"
+                f"Problem: {problem}\nIt is not tried again until there is a newer version.\n\n"
+                f"To go back, run on {first.server} and deploy again without a download:\n{undo}"
             )
-            app.notifier.send("critical", f"Update failed: {label} ({first.server})", body)
-        else:
-            body = f"Scanned, installed, and it stays well.{undo}"
-            app.notifier.send("updates", f"Updated: {label} ({first.server})", body)
+            app.notifier.send("critical", f"Update failed: {label} on {first.server}", body)
+            return
+        for move in group:
+            self._news.add("installed", move.image, move.server)
 
     def _remember(self, move: Move, problem: str) -> None:
         # Failed versions are not tried again. Old versions stay for some days
         state = self._app.state
-        for part in ("blocked", "available", "failed"):
+        for part in ("blocked", "available", "failed", "judged"):
             state.part(part).pop(move.key, None)
         if problem:
             state.part("failed")[move.key] = {"digest": move.digest, "why": problem, "time": _now()}

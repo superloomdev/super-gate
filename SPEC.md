@@ -34,12 +34,22 @@ U10. A container that cannot start is replaced by the old one at once. In every
 other case Super Gate does not go back by itself.
 U11. Images of one group are installed together or not at all.
 U12. One image that fails does not stop the others.
+U13. A new version waits for `MIN_AGE_MINUTES` before the decision. `0` means no
+wait. `approve` skips the wait.
+U14. An app that a person updates by hand is scanned, compared and told, never
+installed. The report lists all of them with the reason.
 
 ## 4. Audit
 
 A1. Every running image is scanned at the times of `AUDIT_TIMES`.
 A2. The audit downloads no image.
 A3. A flaw is told once for each image.
+
+## 4a. Messages
+
+M1. A check sends at most one message of each kind.
+M2. A failed update is told at once, with the way back.
+M3. A broken message service never stops an update.
 
 ## 5. Log
 

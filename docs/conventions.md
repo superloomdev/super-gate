@@ -17,7 +17,7 @@ Settled small decisions. Search here before you invent a form.
 ## Names
 
 - Units stand in the name: `limit_s`, `keep_days`, `size_mb`.
-- A setting is upper case, with its unit: `MIN_AGE_H`.
+- A setting is upper case, with its unit: `MIN_AGE_MINUTES`.
 - An event is `<thing>.<what happened>`: `update.blocked`.
 
 ## Words

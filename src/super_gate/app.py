@@ -5,7 +5,9 @@
 
 from __future__ import annotations
 
+import math
 import os
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -48,6 +50,15 @@ class App:
         name = container.image.split("@")[0].rsplit("/", 1)[-1].split(":")[0]
         return name == OWN_NAME or (self.own_id != "" and container.id.startswith(self.own_id))
 
+    def minutes_to_wait(self, image: str, digest: str) -> int:
+        """Returns how long a new version must still wait. Notes when it was first seen."""
+
+        # Most poisoned versions are found within a day, so waiting is a protection
+        seen = self.state.part("first_seen")
+        first = float(seen.setdefault(f"{image}@{digest}", time.time()))
+        left_s = self.settings.min_age_minutes * 60 - (time.time() - first)
+        return max(0, math.ceil(left_s / 60))
+
 
 # === Public API ===
 
@@ -74,7 +85,7 @@ def build(settings: Settings) -> App:
         settings=settings,
         log=log,
         state=State(settings.data_dir / "state.json"),
-        notifier=Notifier(settings.notify_url, log),
+        notifier=Notifier(settings.notify_url, settings.notify_format, settings.notify_token, log),
         contents=contents,
         scanner=Scanner(settings, contents, Rules(settings.rules_file)),
         servers=servers,

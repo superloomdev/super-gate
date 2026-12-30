@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
-from super_gate import names
+from super_gate import builds_list, names
 from super_gate.app import App
 from super_gate.compare import differences, reasons_against
 from super_gate.docker.client import DockerError
@@ -34,23 +34,12 @@ _SKIP = ("__pycache__", ".git", ".bak")
 # === Public API ===
 
 
-def load(folder: Path) -> dict[str, dict[str, Any]]:
-    """Returns the list of images to build. No file means no list."""
-
-    # Each entry needs a server and a folder
-    path = folder / "builds.json"
-    if not path.is_file():
-        return {}
-    rows = json.loads(path.read_text(encoding="utf-8"))
-    return {name: {"args": {}, "before": [], "after": [], **row} for name, row in rows.items()}
-
-
 def run(app: App, reason: str, only: str = "") -> None:
     """Checks every image of the list, or one. One that is named is always built."""
 
     # A build that fails must not stop the others
     with app.log.run():
-        for name, spec in load(app.settings.builds_dir).items():
+        for name, spec in builds_list.load(app.settings.builds_dir).items():
             if only and names.repository(only) != name:
                 continue
             try:
@@ -97,6 +86,11 @@ def _handle(app: App, name: str, spec: dict[str, Any], by_hand: bool) -> None:
     bases = {
         arg: f"{names.split(tag)[0]}@{app.digest(tag)}" for arg, tag in sorted(spec["args"].items())
     }
+    left = max((app.minutes_to_wait(*base.split("@", 1)) for base in bases.values()), default=0)
+    if left and not by_hand:
+        text = f"{name} waits {left} more minutes, because a base image is very fresh"
+        app.log.write("build.waiting", text, image=name, minutes_left=left)
+        return
     memory = app.state.part("builds")
     known = memory.get(name, {})
     old_id = mine[0].image_id

@@ -54,9 +54,10 @@ Every line has the same six fields:
 | `update.compared` | both versions were scanned | the update fields, `against`, `counts_running`, `counts_new`, `change` |
 | `update.blocked` | a version must stay out | the update fields, `why`, `report` |
 | `update.held` | it waits for another image of its group | the update fields |
-| `update.waiting` | it is too fresh | the update fields, `hours_left` |
-| `update.skipped` | this version failed before | the update fields |
+| `update.waiting` | it is too fresh | the update fields, `minutes_left` |
+| `update.skipped` | this version failed before, or was scanned today and still waits | the update fields |
 | `update.available` | it passed and waits for a person | the update fields |
+| `manual.listed` | the apps that a person updates by hand, once for each full check | `apps`: `image`, `server`, `containers`, `why`, `state`, `image_id` |
 | `update.approved` | a person approved a version by hand | `image` |
 | `update.installed` | the new version runs and stays well | the update fields, `seconds`, `back` |
 | `update.failed` | the new version does not work | the update fields, `problem`, `back` |
@@ -71,12 +72,14 @@ Every line has the same six fields:
 | `audit.error` | one image could not be scanned | `places` |
 | `audit.finished` | an audit ended | `numbers`, `seconds` |
 | `build.started` | one of your own images is built | `bases` |
+| `build.waiting` | a base image is too fresh | `minutes_left` |
 | `build.not_installed` | the new build stays out | `why`, `change` |
 | `build.failed` | the build broke | `reason` |
 | `database.started` | the flaw databases are updated | |
 | `database.failed` | a flaw database could not be updated | |
 | `registry.failed` | a registry did not answer | `image`, `times` |
 | `server.unreachable` | a Docker server did not answer | `server` |
+| `notify.sent` | a message was sent | `tag`, `title`, `body` |
 | `notify.failed` | a message could not be sent | `reason` |
 | `job.failed` | a whole job stopped. This is a fault of Super Gate | `job` |
 

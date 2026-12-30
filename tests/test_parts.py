@@ -16,7 +16,8 @@ from unittest import mock
 
 from super_gate import builds, names, registry, schedule
 from super_gate.main import main
-from super_gate.settings import SettingsError, load
+from super_gate.notify import Notifier, message
+from super_gate.settings import FORMATS, SettingsError, load
 from super_gate.state import State
 from tests.support import World, flaw
 
@@ -47,6 +48,7 @@ class SettingsTest(unittest.TestCase):
         settings = load({})
         self.assertEqual((settings.mode, settings.servers[0].name), ("update", "local"))
         self.assertEqual(settings.scanners, ("trivy", "grype", "osv"))
+        self.assertEqual(settings.min_age_minutes, 24 * 60)
 
     def test_should_name_the_setting_when_a_value_is_wrong(self) -> None:
         for name, value in (
@@ -131,6 +133,26 @@ class RegistryTest(unittest.TestCase):
             self._ask("a/b", [self._refusal(404)])
 
 
+class NotifyTest(unittest.TestCase):
+    """The same message in the form of each service."""
+
+    def test_should_fit_every_service(self) -> None:
+        made = {form: message(form, "info", "Title", "Body") for form in FORMATS}
+        apprise = json.loads(made["apprise"][0])
+        self.assertEqual((apprise["tag"], apprise["type"]), ("info", "warning"))
+        self.assertEqual(json.loads(made["discord"][0])["content"], "**Title**\nBody")
+        self.assertEqual(json.loads(made["slack"][0])["text"], "*Title*\nBody")
+        self.assertEqual((made["ntfy"][0], made["ntfy"][1]["Title"]), (b"Body", "Title"))
+
+    def test_should_go_on_and_log_when_the_service_is_down(self) -> None:
+        world = World()
+        address = "http://127.0.0.1:9/secret-path"
+        sent = Notifier(address, "apprise", "", world.app.log).send("info", "Title", "Body")
+        self.assertFalse(sent)
+        self.assertEqual(world.events("notify.failed")[0]["data"]["title"], "Title")
+        self.assertNotIn("secret-path", str(world.events()))
+
+
 class StateTest(unittest.TestCase):
     """The memory between two runs."""
 
@@ -207,6 +229,15 @@ class BuildsTest(unittest.TestCase):
         self.assertNotEqual(self.world.docker.running("app")["Image"], self.old)
         builds.run(self.world.app, "test")
         self.assertEqual(self.built, 1)
+
+    def test_should_wait_when_the_base_is_fresh(self) -> None:
+        folder = str(self.world.settings.builds_dir)
+        fresh = World(BUILDS_DIR=folder, MIN_AGE_MINUTES="60")
+        fresh.docker, fresh.app.servers = self.world.docker, self.world.app.servers
+        fresh.registry["team/base:latest"] = "sha256:base"
+        builds.run(fresh.app, "test")
+        self.assertEqual(self.built, 0)
+        self.assertEqual(len(fresh.events("build.waiting")), 1)
 
     def test_should_keep_the_old_image_when_the_new_build_is_worse(self) -> None:
         self.world.flaws = {"sha256:" + "b" * 64: [flaw()]}

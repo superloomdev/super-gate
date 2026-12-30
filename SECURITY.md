@@ -21,8 +21,8 @@ controls Super Gate controls the server. That is true for every updater.
 - With Portainer, give the token of Super Gate to nobody else.
 - Keep its `/data` folder private. The reports show an attacker where you are
   weak.
-- Set `MIN_AGE_H=24` when you can wait. Many poisoned versions are found on the
-  first day.
+- Keep the waiting time of a day (`MIN_AGE_MINUTES`). Many poisoned versions are
+  found on the first day.
 
 ## What it does not protect against
 

@@ -7,7 +7,8 @@ version is kept out.
 
 1. **Ask.** Super Gate asks the registry which digest a tag has now. Nothing is
    downloaded. If it is the digest that runs, that is all.
-2. **Wait.** With `MIN_AGE_H`, a new version must first reach that age.
+2. **Wait.** A new version waits for a day (`MIN_AGE_MINUTES`). Most poisoned
+   versions are found in that time.
 3. **Download.** The server downloads exactly this digest. It gets no tag, and
    the running app is not touched.
 4. **Read.** Trivy and Grype list what is inside: packages, secrets, layers,
@@ -54,6 +55,8 @@ layers. Compare them with the release notes of the project. If all is well:
 ```bash
 docker exec super-gate super-gate approve team/app:latest
 ```
+
+`approve` also skips the waiting time. Use it when a repair cannot wait.
 
 ## When an update failed
 

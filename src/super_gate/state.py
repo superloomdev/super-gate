@@ -24,6 +24,7 @@ PARTS = (
     "errors",
     "available",
     "judged",
+    "full",
 )
 
 

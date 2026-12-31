@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2 (2026-12-31)
+
+- Looks at the free disk space before a download. Setting: `MIN_FREE_GB`.
+
 ## 0.1.1 (2026-12-31)
 
 - Clearer documentation for every kind of user.

@@ -52,6 +52,7 @@ class Settings:
     stable_s: int
     min_age_minutes: int
     keep_old_days: int
+    min_free_gb: int
     log_format: str
     log_keep_days: int
     exclude_images: tuple[str, ...]
@@ -76,6 +77,7 @@ class Settings:
             "scanners": list(self.scanners),
             "min_age_minutes": self.min_age_minutes,
             "keep_old_days": self.keep_old_days,
+            "min_free_gb": self.min_free_gb,
             "exclude_images": list(self.exclude_images),
             "exclude_stacks": list(self.exclude_stacks),
             "notify_images": list(self.notify_images),
@@ -108,6 +110,7 @@ def load(env: Mapping[str, str]) -> Settings:
         stable_s=_number(env, "STABLE_S", 30),
         min_age_minutes=_number(env, "MIN_AGE_MINUTES", 1440, least=0),
         keep_old_days=_number(env, "KEEP_OLD_DAYS", 3, least=0),
+        min_free_gb=_number(env, "MIN_FREE_GB", 5, least=0),
         log_format=_choice(env, "LOG_FORMAT", "text", ("text", "json")),
         log_keep_days=_number(env, "LOG_KEEP_DAYS", 180),
         exclude_images=_list(env, "EXCLUDE_IMAGES"),

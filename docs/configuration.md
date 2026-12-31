@@ -61,6 +61,7 @@ shows how to update such images automatically.
 | `HEALTH_WAIT_S` | `900` | how long an app has to become healthy after an update |
 | `STABLE_S` | `30` | how long it must stay well before the update counts as done |
 | `KEEP_OLD_DAYS` | `3` | how long the old version stays on the disk, so that you can go back |
+| `MIN_FREE_GB` | `5` | how much disk space must stay free after a download. With less, updates of that server wait and you get a message. `0` switches this off |
 | `CHECK_ON_START` | `no` | `yes` looks for new versions at every start |
 
 ## Servers and files
@@ -108,7 +109,7 @@ apps and servers. A failed update is told at once.
 |---|---|
 | `updates` | apps were updated, or a new version waits for your hands |
 | `info` | a version was blocked, or could not be checked three times in a row |
-| `critical` | an update failed, or a running image has a new vulnerability |
+| `critical` | an update failed, a disk is nearly full, or a running image has a new vulnerability |
 
 Each blocked version, each version that waits for you and each vulnerability is
 told once.

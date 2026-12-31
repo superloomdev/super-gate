@@ -61,6 +61,7 @@ Every line has the same six fields:
 | `update.approved` | a person approved a version by hand | `image` |
 | `update.installed` | the new version runs and stays well | the update fields, `seconds`, `back` |
 | `update.failed` | the new version does not work | the update fields, `problem`, `back` |
+| `update.no_space` | there is not enough disk space for the download | the update fields, `problem` |
 | `update.not_checked` | download or scan failed | the update fields, `problem` |
 | `compare.failed` | the running version could not be read | the update fields, `problem` |
 | `image.read` | an image was read for the first time | `size_mb`, `seconds`, `server` |

@@ -40,6 +40,7 @@ class FakeDocker:
         self.calls: list[str] = []
         self.broken_start: set[str] = set()
         self.sick_images: set[str] = set()
+        self.free_kb = 0
         self._count = 0
 
     def add_image(self, name: str, letter: str, **changes: Any) -> str:
@@ -160,6 +161,8 @@ class FakeDocker:
         row = self.containers[parts[0]]
         if method == "DELETE":
             self.containers.pop(parts[0])
+        elif parts[1] == "exec":
+            return {"Id": "e1"}
         elif parts[1] == "rename":
             row["Name"] = "/" + options["name"]
         elif parts[1] == "stop":
@@ -171,6 +174,12 @@ class FakeDocker:
             if row["Image"] in self.sick_images:
                 row["status"] += " (unhealthy)"
         return row
+
+    def _exec(self, method: str, parts: list[str], options: dict[str, str], body: Any) -> Any:
+        # The answer of df, or of a container that has no df
+        if not self.free_kb:
+            return b'exec failed: "df": executable file not found'
+        return f"Filesystem 1024-blocks Used Free\r\noverlay 9 9 {self.free_kb} 9% /\r\n".encode()
 
     def _row(self, row: dict[str, Any]) -> dict[str, Any]:
         # The short form of the list
@@ -225,7 +234,7 @@ class World:
         # Times are short, because nothing here is slow
         self.folder = Path(tempfile.mkdtemp())
         base = {"DATA_DIR": str(self.folder), "HEALTH_WAIT_S": "1", "SCANNERS": "trivy"}
-        base["MIN_AGE_MINUTES"] = "0"
+        base |= {"MIN_AGE_MINUTES": "0", "MIN_FREE_GB": "0"}
         base |= {"SERVERS_FILE": str(self.folder / "none"), "RULES_FILE": str(self.folder / "none")}
         self.settings: Settings = load({**base, **env})
         self.docker = FakeDocker()

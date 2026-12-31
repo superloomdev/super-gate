@@ -298,6 +298,31 @@ class ManualTest(unittest.TestCase):
         self.assertEqual(states, wanted)
 
 
+class SpaceTest(unittest.TestCase):
+    """A download must not fill the disk."""
+
+    def _world(self, free_gb: int) -> World:
+        # One app of 50 MB with a new version, and 1 GB that must stay free
+        world = World(MIN_FREE_GB="1")
+        old = world.docker.add_image("team/app", "a")
+        world.docker.add_container("app", APP, old)
+        world.publish(APP, "b")
+        world.docker.free_kb = free_gb * 1_000_000
+        return world
+
+    def test_should_wait_and_tell_once_when_the_disk_is_nearly_full(self) -> None:
+        world = self._world(1)
+        for _ in range(2):
+            self.assertEqual(Updates(world.app).run("test")["waiting"], 1)
+        self.assertNotIn("POST /images/create", world.docker.calls)
+        self.assertEqual([row[0] for row in world.notifier.sent], ["critical"])
+        self.assertEqual(len(world.events("update.no_space")), 2)
+
+    def test_should_update_when_there_is_room_or_nobody_knows(self) -> None:
+        for free_gb in (30, 0):
+            self.assertEqual(Updates(self._world(free_gb).app).run("test")["installed"], 1)
+
+
 class MessageTest(unittest.TestCase):
     """One message for a run, not one for each server."""
 

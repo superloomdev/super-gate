@@ -29,6 +29,7 @@ registry -> updates -> server (download) -> contents (Trivy, Grype read the imag
 | `notify` | send a message | HTTP |
 | `news` | collect the results of a run for one message | `notify` |
 | `manual` | apps that a person updates by hand | `App` |
+| `space` | free disk space, and deleting old versions | `App` |
 | `builds_list` | read `builds.json` | files |
 | `docker/client` | one call to Docker or Portainer | socket, HTTP |
 | `docker/server` | containers, images, verification | `docker/client` |

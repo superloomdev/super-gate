@@ -6,7 +6,7 @@ decision.
 
 ## Current state
 
-- Version 0.1.1 is released.
+- Version 0.1.2 is released.
 - Tested with real servers: replacement of a container through the socket,
   deployment through Portainer, both image stores of Docker.
 

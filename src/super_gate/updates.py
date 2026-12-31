@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from super_gate import manual, names
+from super_gate import manual, names, space
 from super_gate.app import App
 from super_gate.compare import differences, reasons_against
 from super_gate.docker.client import DockerError
@@ -194,6 +194,8 @@ class Updates:
 
         # Download, scan and compare each image. A problem ends the work on this group only
         try:
+            if self._has_no_room(group):
+                return
             verdicts = [(move, self._judge(move)) for move in group]
         except (DockerError, ToolError, OSError, ValueError, KeyError) as exc:
             text = f"{group[0].image} could not be checked"
@@ -213,6 +215,23 @@ class Updates:
             self._tell(group)
         else:
             self._install(group)
+
+    def _has_no_room(self, group: list[Move]) -> bool:
+        # A full disk stops every app of a server, so say it at once, and only once
+        app, name, full = self._app, group[0].server, self._app.state.part("full")
+        why = space.missing(app, name, [c for move in group for c in move.containers])
+        if not why:
+            full.pop(name, None)
+            return False
+        self._numbers["waiting"] += len(group)
+        for move in group:
+            text = f"{move.image} waits, because {why}"
+            app.log.write("update.no_space", text, "warning", **move.facts(), problem=why)
+        if name not in full:
+            full[name] = _now()
+            body = f"{why}.\nUpdates wait until there is room. Delete images that nothing uses."
+            app.notifier.send("critical", f"Not enough disk space on {name}", body)
+        return True
 
     def _asks_first(self, move: Move) -> bool:
         # A label or a setting wants a message in place of an update
@@ -386,22 +405,7 @@ class Updates:
             seen.pop(key)
 
         # The way back is open for some days, then the disk gets its space back
-        app, previous = self._app, self._app.state.part("previous")
-        limit_s = app.settings.keep_old_days * 86400
-        for key, row in list(previous.items()):
-            name, image_id = key.split("|", 1)
-            if time.time() - float(row["since"]) < limit_s or name not in app.servers:
-                continue
-            try:
-                gone = app.servers[name].remove_image(image_id)
-            except DockerError as exc:
-                self._error("image.not_deleted", f"An old {row['image']} stays", exc, server=name)
-                continue
-            previous.pop(key)
-            text = f"Deleted the old version of {row['image']} on {name}"
-            if not gone:
-                text = f"The old version of {row['image']} on {name} is still used and stays"
-            app.log.write("image.deleted", text, image=row["image"], image_id=image_id, server=name)
+        self._numbers["errors"] += space.delete_old_versions(self._app)
 
     def _count_error(self, move: Move, exc: Exception) -> None:
         # Tell it when it lasts

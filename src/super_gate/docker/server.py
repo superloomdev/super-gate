@@ -118,6 +118,16 @@ class Server:
                 raise DockerError(f"the download of {image} failed: {line[:300]}")
         return str(self.image(f"{repository}@{digest}")["Id"])
 
+    def ask(self, container_id: str, command: list[str]) -> str:
+        """Runs a small command in a running container and returns what it prints."""
+
+        # A terminal gives the plain text, without the frames that Docker adds
+        body = {"AttachStdout": True, "Tty": True, "Cmd": command}
+        number = json.loads(self.api.call("POST", f"/containers/{container_id}/exec", body))["Id"]
+        begin = {"Detach": False, "Tty": True}
+        answer = self.api.call("POST", f"/exec/{number}/start", begin, timeout_s=20)
+        return answer.decode("utf-8", "replace")
+
     def tag(self, image: str, image_id: str) -> None:
         """Lets the tag of the image point to this version."""
 

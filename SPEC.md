@@ -38,6 +38,8 @@ U13. A new version waits for `MIN_AGE_MINUTES` before the decision. `0` means no
 wait. `approve` skips the wait.
 U14. An app that a person updates by hand is scanned, compared and told, never
 installed. The report lists all of them with the reason.
+U15. Without `MIN_FREE_GB` of free space after a download, nothing is downloaded.
+When nobody knows the free space, the update goes on.
 
 ## 4. Audit
 

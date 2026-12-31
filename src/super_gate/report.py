@@ -21,6 +21,7 @@ ENDS = {
     "update.available": "Waits for you",
     "update.waiting": "Too fresh, waits",
     "build.waiting": "Too fresh, waits",
+    "update.no_space": "No disk space, waits",
     "build.not_installed": "Built, not installed",
 }
 Event = dict[str, Any]

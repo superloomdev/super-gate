@@ -86,11 +86,6 @@ def _handle(app: App, name: str, spec: dict[str, Any], by_hand: bool) -> None:
     bases = {
         arg: f"{names.split(tag)[0]}@{app.digest(tag)}" for arg, tag in sorted(spec["args"].items())
     }
-    left = max((app.minutes_to_wait(*base.split("@", 1)) for base in bases.values()), default=0)
-    if left and not by_hand:
-        text = f"{name} waits {left} more minutes, because a base image is very fresh"
-        app.log.write("build.waiting", text, image=name, minutes_left=left)
-        return
     memory = app.state.part("builds")
     known = memory.get(name, {})
     old_id = mine[0].image_id
@@ -102,6 +97,13 @@ def _handle(app: App, name: str, spec: dict[str, Any], by_hand: bool) -> None:
     same = bases == known.get("sources")
     rested = time.time() - float(known.get("tried", 0)) > AGAIN_AFTER_DAYS * 86400
     if not by_hand and same and not (running.flagged() and rested):
+        return
+
+    # A fresh base waits like every other new version
+    left = max((app.minutes_to_wait(*base.split("@", 1)) for base in bases.values()), default=0)
+    if left and not by_hand:
+        text = f"{name} waits {left} more minutes, because a base image is very fresh"
+        app.log.write("build.waiting", text, image=name, minutes_left=left)
         return
     memory[name] = {**known, "sources": bases, "tried": time.time()}
     app.state.save()

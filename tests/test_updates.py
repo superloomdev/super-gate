@@ -68,7 +68,7 @@ class BlockTest(unittest.TestCase):
     """New versions that must stay out."""
 
     def test_should_block_when_a_program_was_put_in_front(self) -> None:
-        # A real attack of December 2026: one layer more, another start, no known flaw
+        # A compromised image: one layer more, another start, no known flaw
         world = World()
         start = {"Entrypoint": ["/entrypoint.sh"], "Cmd": ["/run.sh"]}
         old = world.docker.add_image("team/app", "a", config=start, layers=["1", "2"])

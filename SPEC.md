@@ -43,7 +43,7 @@ installed. The report lists all of them with the reason.
 
 A1. Every running image is scanned at the times of `AUDIT_TIMES`.
 A2. The audit downloads no image.
-A3. A flaw is told once for each image.
+A3. A vulnerability is told once for each image.
 
 ## 4a. Messages
 

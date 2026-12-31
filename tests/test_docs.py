@@ -53,7 +53,7 @@ class DocsTest(unittest.TestCase):
     def test_should_keep_the_front_page_short_and_honest(self) -> None:
         text = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertLessEqual(len(text.splitlines()), 170)
-        self.assertIn("written\n> and maintained by AI", text)
+        self.assertIn("AI writes and maintains almost all\nof the code", text)
 
     def test_should_have_an_example_that_works(self) -> None:
         row = json.loads((ROOT / "examples/servers.json").read_text(encoding="utf-8"))[0]

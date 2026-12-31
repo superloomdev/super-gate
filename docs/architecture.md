@@ -50,7 +50,8 @@ the parts of `App` with parts in memory (`tests/support.py`).
 
 1. Write `scan/<tool>.py` with `scan(folder, limit_s)` and `parse(data)`.
 2. If it has a database, add `refresh(limit_s)`.
-3. Return each flaw as a `Finding`. Fill `aliases` with its other numbers.
+3. Return each vulnerability as a `Finding`. Fill `aliases` with its other
+   numbers.
 4. Register it in `scan/scanner.py` (`TOOLS`, `DATABASES`) and in
    `settings.SCANNERS`.
 5. Add the program with its checksum to the `Dockerfile` and to

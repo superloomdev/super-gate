@@ -4,8 +4,8 @@ This page is for whoever runs images from an own Dockerfile. No registry has a
 new version of them, so Super Gate can build them again.
 
 It builds when a base image is newer, and at most every three days when the
-running image has a flaw. The new image goes through the same gate as every
-other update.
+running image has a vulnerability. The new image goes through the same gate as
+every other update.
 
 ## Set it up
 

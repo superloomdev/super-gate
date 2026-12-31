@@ -4,12 +4,13 @@ Status: accepted, 2026-12-31
 
 ## Decision
 
-Super Gate detects no flaw by itself. It chains Trivy, Grype and OSV-Scanner.
+Super Gate detects no vulnerability by itself. It chains Trivy, Grype and
+OSV-Scanner.
 
 ## Reason
 
 - Each tool has other sources. In a first test of one image, three critical
-  flaws were known to more than one tool and 39 to one tool only.
+  vulnerabilities were known to more than one tool and 39 to one tool only.
 - Companies and large communities keep the tools and their databases up to date.
 - The chain stays small, so an AI can maintain it and a person can check it.
 

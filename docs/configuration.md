@@ -45,7 +45,7 @@ itself.
 - They are scanned in every audit like all others.
 - When the registry has a new version, Super Gate scans it and tells you once.
 - `super-gate report` lists all of them, with the reason, whether a new version
-  waits, and their flaws.
+  waits, and their vulnerabilities.
 
 An image that was built on the server has no registry, so nobody can say whether
 a new version exists. It is scanned and listed. [Your own images](builds.md)
@@ -108,7 +108,7 @@ apps and servers. A failed update is told at once.
 |---|---|
 | `updates` | apps were updated, or a new version waits for your hands |
 | `info` | a version was blocked, or could not be checked three times in a row |
-| `critical` | an update failed, or a running image has a new flaw |
+| `critical` | an update failed, or a running image has a new vulnerability |
 
-Each blocked version, each version that waits for you and each flaw is told
-once.
+Each blocked version, each version that waits for you and each vulnerability is
+told once.

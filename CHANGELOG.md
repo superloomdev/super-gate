@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1 (2026-12-31)
+
+- Clearer documentation for every kind of user.
+- Reports and messages say "vulnerabilities" and "actively exploited".
+
 ## 0.1.0 (2026-12-31)
 
 First version.
@@ -7,8 +12,8 @@ First version.
 - Finds new versions of running images, scans them with Trivy, Grype and
   OSV-Scanner, compares them with the running version, installs and verifies
   them.
-- Blocks a version that starts another program, has a malicious package or is
-  worse than the running one.
+- Blocks a version that starts another program, has a malicious package or
+  adds risk compared with the running one.
 - Daily audit of everything that runs.
 - Works with a Docker socket or with several servers through Portainer.
 - Lets a new version wait for a day. The time is a setting in minutes.

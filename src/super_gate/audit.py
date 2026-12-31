@@ -177,5 +177,5 @@ def _tell(app: App, new: list[tuple[Running, list[str]]]) -> None:
     rows = [
         f"- {item.image}: {', '.join(fresh[:5])}\n  {', '.join(item.places)}" for item, fresh in new
     ]
-    title = f"New flaws in {len(new)} running image(s)"
+    title = f"New vulnerabilities in {len(new)} running image(s)"
     app.notifier.send("critical", title, "\n".join(rows))

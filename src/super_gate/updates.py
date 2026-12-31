@@ -426,7 +426,7 @@ def refresh_databases(app: App) -> None:
     # The first download is more than a gigabyte, so say what takes so long
     if app.scanner.is_fresh:
         return
-    app.log.write("database.started", "Getting the newest flaw databases")
+    app.log.write("database.started", "Getting the newest vulnerability databases")
 
     # A scan with a database of yesterday is still a scan
     for problem in app.scanner.refresh():

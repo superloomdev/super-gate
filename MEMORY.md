@@ -6,7 +6,7 @@ decision.
 
 ## Current state
 
-- Version 0.1.0. Not released.
+- Version 0.1.1 is released.
 - Tested with real servers: replacement of a container through the socket,
   deployment through Portainer, both image stores of Docker.
 
@@ -23,5 +23,5 @@ decision.
 
 ### 2026-12-31, sj00 (claude)
 
-- First version, made from a private tool of the owner that ran on four servers.
-  The lessons of that tool are in `docs/lessons.md`.
+- First version and release 0.1.0.
+- README rewritten for all users, companies included.

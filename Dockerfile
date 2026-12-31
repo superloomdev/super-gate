@@ -53,7 +53,7 @@ RUN printf '#!/bin/sh\nexec python3 -m super_gate "$@"\n' > /usr/local/bin/super
     && mkdir -p /data/tmp /data/cache /config /builds && chmod -R 0777 /data
 
 LABEL org.opencontainers.image.title="Super Gate" \
-      org.opencontainers.image.description="Checks every container update before it is installed" \
+      org.opencontainers.image.description="A security gate for container updates" \
       org.opencontainers.image.source="https://github.com/superloomdev/super-gate" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.vendor="Superloom"

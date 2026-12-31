@@ -26,7 +26,7 @@ Settled small decisions. Search here before you invent a form.
 |---|---|
 | image | a named image with its tag, such as `redis:8` |
 | version | one digest of an image |
-| flaw | a known vulnerability |
+| vulnerability | a known weakness in a package. Code and event names say `flaw` |
 | flagged | an image that needs attention |
 | blocked | a version that was kept out |
 | server | one Docker server |

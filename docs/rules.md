@@ -1,7 +1,7 @@
 # False alarms
 
-This page is for whoever sees the same harmless flaw every day. It shows how to
-write a rule with a reason.
+This page is for whoever sees the same harmless vulnerability every day. It
+shows how to write a rule with a reason.
 
 Scanners compare version numbers. They do not know whether the weak part is ever
 used. A rule tells Super Gate to leave such a finding out of the count. The
@@ -9,8 +9,8 @@ finding stays in the report, under `ignored`, with your reason.
 
 ## Write a rule
 
-1. Check the finding first. Read what the flaw needs, and whether that can
-   happen in this app.
+1. Check the finding first. Read what the vulnerability needs, and whether that
+   can happen in this app.
 2. Put the rule into a file, for example `rules.json`:
 
    ```json
@@ -36,7 +36,7 @@ value, so `openssl` does not fit `openssl-libs`, and `openssl.*` does.
 
 | Field | What it is compared with |
 |---|---|
-| `id` | the number of the flaw |
+| `id` | the number of the vulnerability |
 | `package` | the name of the package, in small letters |
 | `version` | the installed version |
 | `path` | where the package was found |

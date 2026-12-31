@@ -53,7 +53,7 @@ class App:
     def minutes_to_wait(self, image: str, digest: str) -> int:
         """Returns how long a new version must still wait. Notes when it was first seen."""
 
-        # Most poisoned versions are found within a day, so waiting is a protection
+        # Many compromised releases are found within a day, so waiting is a protection
         seen = self.state.part("first_seen")
         first = float(seen.setdefault(f"{image}@{digest}", time.time()))
         left_s = self.settings.min_age_minutes * 60 - (time.time() - first)

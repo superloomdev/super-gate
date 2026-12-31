@@ -19,16 +19,16 @@ controls Super Gate controls the server. That is true for every updater.
 
 - Do not mount the Docker socket into other containers without need.
 - With Portainer, give the token of Super Gate to nobody else.
-- Keep its `/data` folder private. The reports show an attacker where you are
-  weak.
-- Keep the waiting time of a day (`MIN_AGE_MINUTES`). Many poisoned versions are
-  found on the first day.
+- Keep its `/data` folder private. The reports list the open vulnerabilities
+  of your systems.
+- Keep the waiting time of a day (`MIN_AGE_MINUTES`). Many compromised
+  releases are found on the first day.
 
 ## What it does not protect against
 
 - New malware that starts through the normal program of an image and is in no
   list yet.
-- Flaws that nobody has published.
+- Vulnerabilities that nobody has published.
 - An app that you gave too many rights.
 
 ## Tell us about a problem

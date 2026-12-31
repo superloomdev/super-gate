@@ -57,7 +57,7 @@ def reasons_against(
     if new.ids("malicious"):
         against.append(f"known malicious package: {', '.join(new.ids('malicious')[:6])}")
 
-    # An attacker often puts a program of his own in front of the real one
+    # Malware is often placed in front of the real program
     if change.get("start_changed") and not approved:
         text = f"it starts another program. Before: {change['start_before'] or 'nothing'}. "
         text += f"Now: {change['start_after'] or 'nothing'}"
@@ -75,8 +75,8 @@ def reasons_against(
     before = (theirs["exploited"], theirs["critical"])
     if now > before:
         against.append(
-            f"it has more known flaws. Before: {before[0]} in use by attackers, {before[1]} "
-            f"critical. Now: {now[0]} and {now[1]}"
+            f"it has more known vulnerabilities. Before: {before[0]} actively exploited, "
+            f"{before[1]} critical. Now: {now[0]} and {now[1]}"
         )
     added = set(new.secrets) - set(old.secrets)
     if len(new.secrets) > len(old.secrets):

@@ -1,5 +1,5 @@
 ---
-name: A false alarm, or a missed flaw
+name: A false alarm, or a missed vulnerability
 about: A finding is wrong for everybody, or something is missing
 ---
 

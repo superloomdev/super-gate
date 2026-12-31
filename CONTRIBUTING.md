@@ -10,8 +10,8 @@ your pull request when an AI wrote a large part.
 ## Before you start
 
 - Read `AGENTS.md` for the rules and `SPEC.md` for the contract.
-- Super Gate is a chain of known tools. A change that finds flaws by itself does
-  not fit.
+- Super Gate is a chain of known tools. A change that finds vulnerabilities by
+  itself does not fit.
 - Talk to us in an issue before a large change.
 - [The code of conduct](CODE_OF_CONDUCT.md) says how we treat each other.
 
@@ -37,7 +37,7 @@ You see `All checks passed!`, `OK` and `audit: clean`.
 - A new rule for false alarms needs a reason that is true for everybody, with a
   source.
 
-## A false alarm, or a flaw that we miss
+## A false alarm, or a vulnerability that we miss
 
 Open an issue with the image, its digest and the lines of the report file. Look
 through them before you paste them.

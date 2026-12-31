@@ -9,7 +9,7 @@ When the owner says "start", reply with at most 6 short lines:
 
 ```text
 **AGENTS.md active.**
-**Chain, not scanner** · **Never worse** · **Log everything** · **No secret in a log** · **No runtime dependency** · **Every problem gets an issue file**
+**Chain, not scanner** · **No added risk** · **Log everything** · **No secret in a log** · **No runtime dependency** · **Every problem gets an issue file**
 Current plan: <current row in the private `__dev__/TRACKER.md`> · Next: <next open unit>.
 ```
 
@@ -28,8 +28,8 @@ for AI agents. MIT license.
 
 ## Hard rules
 
-- **Chain, not scanner.** Do not write flaw detection here. A tool does it. This
-  program gives input, reads output, compares and decides.
+- **Chain, not scanner.** Do not write vulnerability detection here. A tool does
+  it. This program gives input, reads output, compares and decides.
 - **Never install before the comparison.** No path in the code goes from the
   download to the installation without `reasons_against`.
 - **Never start a new version to look at it.** Read its content and its
@@ -42,6 +42,8 @@ for AI agents. MIT license.
 - **No runtime dependency.** Python standard library only.
 - **No open port and no database.**
 - **Original work.** Do not copy code from other projects.
+- **Professional text.** Public documents are for every user, from one server to
+  a company. They tell what the product does, not how or why we came to build it.
 - **General purpose only.** Host names, addresses, tokens and use cases of the
   owner go into `__dev__/`. They are never committed.
 - **Every found problem gets an issue file** in `__dev__/issues/`, also when it
@@ -49,7 +51,8 @@ for AI agents. MIT license.
   `docs/lessons.md`.
 - **Push only when the owner asks.** Never force a push.
 - **Commits.** Author and committer is `sj00` with a blank email. No AI trailer.
-  `README.md` tells how much AI works here. Do not weaken that text.
+  The part "How it is developed" in `README.md` tells how much AI works here.
+  Keep it true.
 
 ## Commands
 

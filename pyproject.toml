@@ -1,7 +1,7 @@
 [project]
 name = "super-gate"
-version = "0.1.0"
-description = "Checks every container update before it is installed: scan, compare with the running version, install, verify."
+version = "0.1.1"
+description = "A security gate for container updates: scan, compare with the running version, deploy, verify."
 readme = "README.md"
 license = "MIT"
 authors = [{ name = "sj00" }]

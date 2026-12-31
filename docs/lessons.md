@@ -17,9 +17,9 @@ New entries stand at the top. Entries are never rewritten.
 - **Cause:** Docker writes all build arguments in front of each command.
 - **Lesson:** cut a step at its shell. Test: `ContentsTest`.
 
-## One flaw counted three times
+## One vulnerability counted three times
 
-- **Symptom:** one image had 42 critical flaws, many of them twice.
+- **Symptom:** one image had 42 critical vulnerabilities, many of them twice.
 - **Cause:** one tool says `CVE-`, one says `GHSA-`, one says `GO-`.
 - **Lesson:** join the numbers by their aliases before you count. Test:
   `NumbersTest`.
@@ -32,7 +32,7 @@ New entries stand at the top. Entries are never rewritten.
 
 ## A list of packages that were never installed
 
-- **Symptom:** a new image had 25 flaws, and 23 were false.
+- **Symptom:** a new image had 25 vulnerabilities, and 23 were false.
 - **Cause:** the build had left a `uv.lock` in the image. The scanner read it
   like installed packages.
 - **Lesson:** Python, Node and Ruby packages count only with a path. Test:
@@ -47,13 +47,13 @@ New entries stand at the top. Entries are never rewritten.
 
 ## The audit judged another version than the one that ran
 
-- **Symptom:** a flaw was reported that the running app did not have.
+- **Symptom:** a vulnerability was reported that the running app did not have.
 - **Cause:** the scan used the tag, and the tag had moved.
 - **Lesson:** work with image ids, never with tags.
 
-## The updater installed malware
+## Scanners do not find new malware
 
-- **Symptom:** a database image started a program that nobody knew.
-- **Cause:** the updater of that time installed every new version, and scanners
-  look for flaws, not for new malware.
-- **Lesson:** compare the start program. Test: `BlockTest`.
+- **Symptom:** an image with an added program in front of the real one had no
+  finding in any scanner.
+- **Cause:** scanners look for known vulnerabilities, not for new malware.
+- **Lesson:** compare the start command. Test: `BlockTest`.

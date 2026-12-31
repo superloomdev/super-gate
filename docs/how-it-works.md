@@ -7,15 +7,16 @@ version is kept out.
 
 1. **Ask.** Super Gate asks the registry which digest a tag has now. Nothing is
    downloaded. If it is the digest that runs, that is all.
-2. **Wait.** A new version waits for a day (`MIN_AGE_MINUTES`). Most poisoned
-   versions are found in that time.
+2. **Wait.** A new version waits for a day (`MIN_AGE_MINUTES`). Many
+   compromised releases are found and withdrawn in that time.
 3. **Download.** The server downloads exactly this digest. It gets no tag, and
    the running app is not touched.
 4. **Read.** Trivy and Grype list what is inside: packages, secrets, layers,
    build steps, the start program. An image never changes, so this happens once
    for each version.
-5. **Scan.** Trivy, Grype and OSV-Scanner compare the lists with their flaw
-   databases. A flaw that is known under several numbers counts once.
+5. **Scan.** Trivy, Grype and OSV-Scanner compare the lists with their
+   vulnerability databases. A vulnerability that is known under several numbers
+   counts once.
 6. **Compare.** The same happens with the running version. The next part says
    what counts.
 7. **Install.** The tag moves to the new version. A stack in Portainer is
@@ -29,14 +30,14 @@ version is kept out.
 | Reason | Why |
 |---|---|
 | a package that is known to be malicious | never acceptable, also when the old version has it |
-| it starts another program | attackers like to put their program in front of the real one |
-| more flaws that attackers use now, or as many and more critical ones with a fix | it must not get worse |
-| more secrets inside the image than before | a leaked key helps attackers |
-| a base system that gets no more repairs, when the old one still did | flaws would stay forever |
+| the start command changed | malware is often placed in front of the real program |
+| more vulnerabilities that are actively exploited, or as many and more critical ones with a fix | an update must not add risk |
+| more secrets inside the image than before | a leaked key can give access to other systems |
+| a base system that gets no more repairs, when the old one still did | vulnerabilities would never be repaired |
 
-A new version with flaws may come in when the running one is not better.
-Otherwise you would keep the worse one. When the running version cannot be read,
-the new one must be clean.
+A new version with vulnerabilities may come in when the running version has as
+many or more. Otherwise you would keep the version with the higher risk. When
+the running version cannot be read, the new one must be clean.
 
 A blocked version is deleted from the disk, the old one keeps running, and the
 next check looks for a newer one.
@@ -69,6 +70,6 @@ changed, and the old one is put back at once.
 
 ## The daily audit
 
-A flaw is often found months after an image was made. The audit compares
+A vulnerability is often found months after an image was made. The audit compares
 everything that runs with the databases of today. It downloads no image, and it
 tells you only what is new.

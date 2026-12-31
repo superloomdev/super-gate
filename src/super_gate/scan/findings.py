@@ -106,8 +106,8 @@ class Report:
         reasons = []
         for kind, text in (
             ("malicious", "known malicious package(s)"),
-            ("exploited", "flaw(s) that attackers already use"),
-            ("critical", "critical flaw(s) with a fix"),
+            ("exploited", "actively exploited"),
+            ("critical", "critical with a fix"),
         ):
             if numbers[kind]:
                 reasons.append(f"{numbers[kind]} {text}: {', '.join(self.ids(kind)[:6])}")

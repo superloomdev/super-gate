@@ -118,7 +118,7 @@ def _by_hand(events: list[Event]) -> list[str]:
         mark = f"**{app['state']}**" if app["state"] == READY else app["state"]
         lines.append(
             f"- `{app['image']}` on {app['server']}: {mark}. By hand, because {app['why']}. "
-            f"Flaws: {_counts(counts.get(app['image_id']))}"
+            f"Vulnerabilities: {_counts(counts.get(app['image_id']))}"
         )
     return lines if apps else [*lines, "None."]
 
@@ -151,7 +151,7 @@ def _comparison(data: Event) -> list[str]:
         + (f", now `{change['start_after']}`" if change["start_changed"] else ", as before"),
         f"  - Layers: {change['layers_same']} the same, {change['layers_removed']} gone, "
         f"{change['layers_added']} new",
-        f"  - Flaws before: {before}. Now: {now}",
+        f"  - Vulnerabilities before: {before}. Now: {now}",
     ]
     return lines + [f"  - New step: `{step}`" for step in change["steps_added"][:15]]
 

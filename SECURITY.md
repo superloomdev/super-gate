@@ -31,9 +31,15 @@ controls Super Gate controls the server. That is true for every updater.
 - Vulnerabilities that nobody has published.
 - An app that you gave too many rights.
 
-## Tell us about a problem
+## Report a security problem
 
-Please do not open a public issue. Use *Report a vulnerability* on the Security
-page of the repository, or write to
-[support@superloom.co](mailto:support@superloom.co). Say what you did and what
-happened. You get an answer within a week.
+Please do not open a public issue.
+
+1. Open [a private report](https://github.com/superloomdev/super-gate/security/advisories/new),
+   or write to [support@superloom.co](mailto:support@superloom.co).
+2. Say which version you use, what you did and what happened.
+
+You get an answer within a week. When the problem is confirmed, we repair it in a
+new release, publish an advisory, and name you in it if you like.
+
+The newest release gets security repairs. Older releases do not.

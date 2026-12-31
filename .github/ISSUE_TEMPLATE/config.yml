@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security problem
+    url: https://github.com/superloomdev/super-gate/security/advisories/new
+    about: Report it in private. Please do not open a public issue.
+  - name: Documentation
+    url: https://github.com/superloomdev/super-gate/tree/main/docs
+    about: Settings, several servers, false alarms, and how a decision is made.

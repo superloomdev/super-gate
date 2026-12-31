@@ -1,0 +1,44 @@
+name: Something does not work
+description: Super Gate does something wrong, or stops
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Remove tokens, private addresses and host names before you paste anything.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: "Output of `docker exec super-gate super-gate --version`"
+      placeholder: 0.1.1
+    validations:
+      required: true
+  - type: dropdown
+    id: access
+    attributes:
+      label: How does Super Gate reach Docker?
+      options:
+        - Docker socket
+        - Docker over a network address
+        - Portainer
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: "The lines around the problem, from `/data/logs/events-YYYY-MM-DD.jsonl`"
+      render: json
+  - type: textarea
+    id: setup
+    attributes:
+      label: Your setup
+      description: Your compose file and the version of Docker, without secrets
+      render: yaml

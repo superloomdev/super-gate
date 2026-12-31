@@ -1,0 +1,39 @@
+name: False alarm or missed vulnerability
+description: A finding is wrong for everybody, or something was not found
+labels: [false alarm]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If a finding is harmless only on your systems, use [your own rule](https://github.com/superloomdev/super-gate/blob/main/docs/rules.md) in place of an issue.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is it?
+      options:
+        - A false alarm
+        - A vulnerability that was not found
+        - An update that was blocked without a good reason
+        - An update that should have been blocked
+    validations:
+      required: true
+  - type: input
+    id: image
+    attributes:
+      label: Image with its digest
+      placeholder: "team/app@sha256:..."
+    validations:
+      required: true
+  - type: textarea
+    id: finding
+    attributes:
+      label: Finding
+      description: Its number, package, version and path, from the report file
+      render: json
+  - type: textarea
+    id: reason
+    attributes:
+      label: Why is it wrong, or what is missing?
+      description: With a source, such as the advisory of the project
+    validations:
+      required: true

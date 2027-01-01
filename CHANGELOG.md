@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3 (2027-01-01)
+
+- Scans images that Docker keeps only in part. A new version gets its missing
+  layers from the registry. An installed version is read from its files on the
+  server, and nothing of it is downloaded.
+
 ## 0.1.2 (2026-12-31)
 
 - Looks at the free disk space before a download. Setting: `MIN_FREE_GB`.

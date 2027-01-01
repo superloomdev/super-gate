@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+import hashlib
+import io
 import json
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
+from unittest import mock
 
 from super_gate.compare import differences, reasons_against
-from super_gate.scan import grype, osv, trivy
+from super_gate.registry import RegistryError
+from super_gate.runner import ToolError
+from super_gate.scan import grype, osv, pieces, trivy
 from super_gate.scan.contents import _secrets, _step, _write_installed, package_path
 from super_gate.scan.findings import Finding, Report, ToolAnswer, one_number_each
 from super_gate.scan.rules import Rules, RulesError
@@ -210,13 +216,107 @@ class CompareTest(unittest.TestCase):
         self.assertFalse(change["only_added"] or change["start_changed"])
 
 
+class PiecesTest(unittest.TestCase):
+    """The repair of a copy that Docker gave only in part."""
+
+    def _copy(self, held: tuple[str, ...], names: tuple[str, ...] = ("c", "l1", "l2")) -> Path:
+        copy = Path(tempfile.mkdtemp()) / "image.tar"
+        paths = [f"blobs/sha256/{name}" for name in names]
+        listed = json.dumps([{"Config": paths[0], "Layers": paths[1:]}]).encode()
+        with tarfile.open(copy, "w") as archive:
+            for path, content in (
+                ("manifest.json", listed),
+                *((f"blobs/sha256/{name}", b"old") for name in held),
+            ):
+                info = tarfile.TarInfo(path)
+                info.size = len(content)
+                archive.addfile(info, io.BytesIO(content))
+        return copy
+
+    def test_should_add_the_missing_layers_when_docker_gave_only_a_part(self) -> None:
+        copy, asked = self._copy(("l1",)), []
+
+        def fetch(image: str, digest: str, file: BinaryIO) -> None:
+            asked.append((image, digest))
+            file.write(b"new")
+
+        gone = pieces.missing(copy)
+        self.assertEqual(gone, ["sha256:c", "sha256:l2"])
+        pieces.from_registry(copy, "a/b:1", gone, fetch)
+        self.assertEqual(asked, [("a/b:1", "sha256:c"), ("a/b:1", "sha256:l2")])
+        self.assertEqual(pieces.missing(copy), [])
+        with tarfile.open(copy) as archive:
+            file = archive.extractfile("blobs/sha256/l2")
+            self.assertEqual(file.read() if file else b"", b"new")
+        self.assertEqual([path.name for path in copy.parent.iterdir()], ["image.tar"])
+
+    def test_should_say_what_is_wrong_when_the_registry_does_not_help(self) -> None:
+        def fetch(image: str, digest: str, file: BinaryIO) -> None:
+            raise RegistryError("404")
+
+        copy = self._copy(())
+        with self.assertRaisesRegex(ToolError, "3 pieces are missing"):
+            pieces.from_registry(copy, "a/b", pieces.missing(copy), fetch)
+
+    def _read(self, held: tuple[str, ...], installed: bool) -> tuple[World, str, list[str]]:
+        # A server whose image store gives the prepared copy
+        world, asked, part = World(), [], self._copy(held).read_bytes()
+        image_id = world.docker.add_image("team/app", "a")
+
+        def save(path: str, target: BinaryIO, timeout_s: int) -> None:
+            world.docker.calls.append(f"SAVE {path}")
+            target.write(part if path.startswith("/images/") else b"all files")
+
+        def fetch(image: str, digest: str, file: BinaryIO) -> None:
+            asked.append(digest)
+
+        world.app.contents._fetch = fetch
+        with mock.patch.object(world.docker, "save", save):
+            server = world.app.servers["local"]
+            world.app.contents.read(server, "team/app", image_id, installed)
+        return world, world.app.contents.facts(image_id)["read_from"], asked
+
+    def test_should_download_nothing_when_an_installed_image_has_missing_layers(self) -> None:
+        world, source, asked = self._read(("l1",), installed=True)
+        self.assertEqual((source, asked), ("installed files", []))
+        self.assertTrue(any(call.endswith("/export") for call in world.docker.calls))
+        self.assertFalse(any("/start" in call for call in world.docker.calls))
+        self.assertFalse(any("super-gate-reads" in row["Name"] for row in self._all(world)))
+
+    def test_should_ask_the_registry_when_a_new_image_has_missing_layers(self) -> None:
+        world, source, asked = self._read(("l1",), installed=False)
+        self.assertEqual((source, len(asked)), ("image store and registry", 2))
+        self.assertFalse(any("create" in call for call in world.docker.calls))
+
+    def test_should_ask_nobody_when_the_image_store_has_everything(self) -> None:
+        for installed in (True, False):
+            _, source, asked = self._read(("c", "l1", "l2"), installed)
+            self.assertEqual((source, asked), ("image store", []))
+
+    def _all(self, world: World) -> list[dict[str, Any]]:
+        return list(world.docker.containers.values())
+
+    def test_should_keep_settings_and_steps_when_it_reads_the_installed_files(self) -> None:
+        folder = Path(tempfile.mkdtemp())
+        (folder / "files").write_bytes(b"all files")
+        details = {"Architecture": "arm64", "Os": "linux", "Config": {"Env": ["A=1"]}}
+        pieces.from_files(folder / "files", folder / "image.tar", details, ["RUN one"])
+        with tarfile.open(folder / "image.tar") as archive:
+            config = json.load(archive.extractfile("config.json") or io.BytesIO())
+            layer = (archive.extractfile("layer.tar") or io.BytesIO()).read()
+        digest = f"sha256:{hashlib.sha256(layer).hexdigest()}"
+        self.assertEqual(config["rootfs"]["diff_ids"], [digest])
+        self.assertEqual(config["config"], {"Env": ["A=1"]})
+        self.assertEqual([row.get("empty_layer") for row in config["history"]], [True, None])
+
+
 class ScannerTest(unittest.TestCase):
     """The chain."""
 
     def test_should_go_on_when_a_second_opinion_fails(self) -> None:
         world = World()
         image_id = world.docker.add_image("team/app", "a")
-        world.app.contents.read(world.app.servers["local"], "team/app", image_id)
+        world.app.contents.read(world.app.servers["local"], "team/app", image_id, True)
 
         def broken(*_: Any) -> tuple[ToolAnswer, str]:
             raise ValueError("no database")
@@ -232,8 +332,8 @@ class ScannerTest(unittest.TestCase):
         world = World()
         image_id = world.docker.add_image("team/app", "a")
         server = world.app.servers["local"]
-        self.assertTrue(world.app.contents.read(server, "team/app", image_id))
-        self.assertFalse(world.app.contents.read(server, "team/app", image_id))
+        self.assertTrue(world.app.contents.read(server, "team/app", image_id, True))
+        self.assertFalse(world.app.contents.read(server, "team/app", image_id, True))
         self.assertEqual(sum(call.startswith("SAVE") for call in world.docker.calls), 1)
 
 

@@ -17,8 +17,10 @@ import time
 from pathlib import Path
 from typing import Any
 
+from super_gate import registry
 from super_gate.docker.server import Server
 from super_gate.runner import ToolError, run
+from super_gate.scan import pieces
 from super_gate.scan.grype import NO_UPDATE
 from super_gate.settings import Settings
 
@@ -41,6 +43,7 @@ class Contents:
         # A Java program makes Trivy fetch a second database in the middle of the reading
         self._limit_s = settings.scan_timeout_s * 3
         self._scanners = settings.scanners
+        self._fetch: pieces.Fetch = registry.piece
         self.folder = settings.data_dir / "contents"
         self._work = settings.data_dir / "tmp"
         for folder in (self.folder, self._work):
@@ -59,8 +62,11 @@ class Contents:
         text = (self.path(image_id) / "facts.json").read_text(encoding="utf-8")
         return dict(json.loads(text))
 
-    def read(self, server: Server, image: str, image_id: str) -> bool:
-        """Reads an image from its server. Says False when that was done before."""
+    def read(self, server: Server, image: str, image_id: str, installed: bool) -> bool:
+        """Reads an image from its server. Says False when that was done before.
+
+        Nothing of an installed version is ever downloaded.
+        """
 
         # Mark it as used, because unused lists are deleted
         if (self.path(image_id) / "facts.json").exists():
@@ -71,14 +77,13 @@ class Contents:
         work = Path(tempfile.mkdtemp(dir=self._work))
         try:
             copy = work / "image.tar"
-            with copy.open("wb") as file:
-                server.export(image_id, file, self._limit_s)
+            source = self._copy(server, image, image_id, copy, installed)
             found = work / "found"
             found.mkdir()
             secrets = self._trivy(copy, found)
             if "grype" in self._scanners:
                 self._grype(copy, found)
-            facts = _facts(server, image, image_id, secrets)
+            facts = {**_facts(server, image, image_id, secrets), "read_from": source}
             (found / "facts.json").write_text(json.dumps(facts, indent=1), encoding="utf-8")
             shutil.rmtree(self.path(image_id), ignore_errors=True)
             found.rename(self.path(image_id))
@@ -97,6 +102,29 @@ class Contents:
             facts = folder / "facts.json"
             if not facts.exists() or facts.stat().st_mtime < oldest:
                 shutil.rmtree(folder, ignore_errors=True)
+
+    def _copy(self, server: Server, image: str, image_id: str, copy: Path, installed: bool) -> str:
+        # The image store of the server has every layer in nearly all cases
+        with copy.open("wb") as file:
+            server.export(image_id, file, self._limit_s)
+        gone = pieces.missing(copy)
+        if not gone:
+            return "image store"
+
+        # A new version comes from the registry anyway
+        if not installed:
+            pieces.from_registry(copy, image, gone, self._fetch)
+            return "image store and registry"
+
+        # An installed version is unpacked on the server, so take the files from there
+        files = copy.with_suffix(".files")
+        try:
+            with files.open("wb") as file:
+                server.files(image_id, file, self._limit_s)
+            pieces.from_files(files, copy, server.image(image_id), server.steps(image_id))
+        finally:
+            files.unlink(missing_ok=True)
+        return "installed files"
 
     def _trivy(self, copy: Path, found: Path) -> list[str]:
         # One reading gives the packages and the secrets

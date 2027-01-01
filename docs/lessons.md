@@ -57,3 +57,14 @@ New entries stand at the top. Entries are never rewritten.
   finding in any scanner.
 - **Cause:** scanners look for known vulnerabilities, not for new malware.
 - **Lesson:** compare the start command. Test: `BlockTest`.
+
+## A scan said "not found in tar", but the app ran
+
+- **Symptom:** one image could not be scanned on a server with the newer image
+  store of Docker. The app itself worked.
+- **Cause:** two images had the same layer, packed in two ways. Docker
+  downloaded only one package. Its copy of the second image then had no layers
+  at all.
+- **Lesson:** compare the list of layers with the files in the copy. Get the
+  missing ones of a new version from the registry. Read an installed version from
+  its unpacked files, and download nothing. Test: `PiecesTest`.

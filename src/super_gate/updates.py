@@ -273,7 +273,7 @@ class Updates:
         # The server downloads exactly this version. The running container is not touched
         app, server = self._app, self._app.servers[move.server]
         move.new_id = server.download(move.image, move.digest)
-        read_image(app, server, move.image, move.new_id)
+        read_image(app, server, move.image, move.new_id, installed=False)
         new = self._scan(move, move.new_id, "new")
 
         # The running version is the measure. Without it, the new one must be clean
@@ -437,12 +437,14 @@ def refresh_databases(app: App) -> None:
         app.log.write("database.failed", problem, "error")
 
 
-def read_image(app: App, server: Server, image: str, image_id: str) -> None:
+def read_image(
+    app: App, server: Server, image: str, image_id: str, *, installed: bool = True
+) -> None:
     """Reads an image that nobody has read before, and writes down that it did."""
 
     # A large image takes a minute or more, so the log shows the progress
     begin = time.monotonic()
-    if app.contents.read(server, image, image_id):
+    if app.contents.read(server, image, image_id, installed):
         app.log.write(
             "image.read",
             f"Read the content of {image} on {server.name}",
@@ -450,6 +452,7 @@ def read_image(app: App, server: Server, image: str, image_id: str) -> None:
             image_id=image_id,
             server=server.name,
             size_mb=app.contents.facts(image_id)["size_mb"],
+            read_from=app.contents.facts(image_id)["read_from"],
             seconds=round(time.monotonic() - begin),
         )
 

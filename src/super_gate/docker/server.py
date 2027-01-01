@@ -106,6 +106,26 @@ class Server:
         # The server reads it from its own disk
         self.api.save(f"/images/{image_id}/get", target, timeout_s)
 
+    def files(self, image_id: str, target: BinaryIO, timeout_s: int) -> None:
+        """Copies all files of an image that is on the server. Nothing starts or is downloaded."""
+
+        # Docker gives the files only through a container, so make one that never starts. A crash
+        # can leave one behind, so look for it first
+        path = f"/containers/super-gate-reads-{image_id.removeprefix('sha256:')[:12]}"
+        body = {
+            "Image": image_id,
+            "Entrypoint": ["never-started"],
+            "Labels": {f"{LABEL}.enable": "false"},
+            "HostConfig": {"NetworkMode": "none"},
+        }
+        self._remove_container(path)
+        name = path.rsplit("/", 1)[-1]
+        self.api.call("POST", f"/containers/create?name={name}", body, timeout_s=300)
+        try:
+            self.api.save(f"{path}/export", target, timeout_s)
+        finally:
+            self._remove_container(path)
+
     def download(self, image: str, digest: str) -> str:
         """Lets the server download exactly this version. It gets no tag and does not run."""
 
@@ -180,6 +200,14 @@ class Server:
                 return ""
             sleep(5)
         return problem or "it did not stay well for long enough"
+
+    def _remove_container(self, path: str) -> None:
+        # With its empty volumes. One that does not exist is no problem
+        try:
+            self.api.call("DELETE", f"{path}?force=1&v=1", timeout_s=120)
+        except DockerError as exc:
+            if exc.status != 404:
+                raise
 
     def _image_name(self, row: dict[str, Any]) -> str:
         # Docker hides the name when the tag already points to a newer version

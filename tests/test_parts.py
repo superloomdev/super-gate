@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import hashlib
 import io
 import json
 import os
@@ -131,6 +132,26 @@ class RegistryTest(unittest.TestCase):
     def test_should_give_up_when_the_image_is_gone(self) -> None:
         with self.assertRaisesRegex(registry.RegistryError, "404"):
             self._ask("a/b", [self._refusal(404)])
+
+    def _piece(self, digest: str, content: bytes) -> tuple[bytes, str]:
+        file, seen = io.BytesIO(b"left from the first try"), []
+
+        def open_url(request: Any, timeout: int) -> io.BytesIO:
+            seen.append(request.full_url)
+            return io.BytesIO(content)
+
+        registry.piece("ghcr.io/a/b:3", digest, file, open_url, lambda _s: None)
+        return file.getvalue(), seen[0]
+
+    def test_should_give_one_piece_when_its_digest_is_right(self) -> None:
+        digest = f"sha256:{hashlib.sha256(b'layer').hexdigest()}"
+        found, url = self._piece(digest, b"layer")
+        self.assertEqual(found, b"layer")
+        self.assertEqual(url, f"https://ghcr.io/v2/a/b/blobs/{digest}")
+
+    def test_should_refuse_a_piece_when_its_content_is_wrong(self) -> None:
+        with self.assertRaisesRegex(registry.RegistryError, "other content"):
+            self._piece("sha256:1234", b"something else")
 
 
 class NotifyTest(unittest.TestCase):

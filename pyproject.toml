@@ -1,6 +1,6 @@
 [project]
 name = "super-gate"
-version = "0.1.2"
+version = "0.1.3"
 description = "A security gate for container updates: scan, compare with the running version, deploy, verify."
 readme = "README.md"
 license = "MIT"

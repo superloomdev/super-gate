@@ -34,7 +34,8 @@ registry -> updates -> server (download) -> contents (Trivy, Grype read the imag
 | `docker/client` | one call to Docker or Portainer | socket, HTTP |
 | `docker/server` | containers, images, verification | `docker/client` |
 | `docker/deploy` | deploy a stack or replace a container | `docker/client`, `docker/server` |
-| `scan/contents` | read an image once | `runner`, `docker/server` |
+| `scan/contents` | read an image once | `runner`, `docker/server`, `scan/pieces` |
+| `scan/pieces` | make a full copy when Docker gives only a part | `registry` |
 | `scan/trivy`, `scan/grype`, `scan/osv` | call one scanner, turn its output into findings | `runner` |
 | `scan/rules` | leave out false alarms | files |
 | `scan/scanner` | join all answers into one report | the files above |

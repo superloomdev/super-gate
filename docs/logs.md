@@ -64,7 +64,7 @@ Every line has the same six fields:
 | `update.no_space` | there is not enough disk space for the download | the update fields, `problem` |
 | `update.not_checked` | download or scan failed | the update fields, `problem` |
 | `compare.failed` | the running version could not be read | the update fields, `problem` |
-| `image.read` | an image was read for the first time | `size_mb`, `seconds`, `server` |
+| `image.read` | an image was read for the first time | `size_mb`, `seconds`, `server`, `read_from`: `image store`, `image store and registry` (only a new version) or `installed files` |
 | `image.scanned` | one version was scanned | `which`, `counts`, `flagged`, `tools`, `report` |
 | `image.deleted` | an old version left the disk | `image_id`, `server` |
 | `image.not_deleted` | an old version could not be deleted | `problem` |

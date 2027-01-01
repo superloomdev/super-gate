@@ -13,7 +13,8 @@ version is kept out.
    the running app is not touched.
 4. **Read.** Trivy and Grype list what is inside: packages, secrets, layers,
    build steps, the start program. An image never changes, so this happens once
-   for each version.
+   for each version. When Docker holds only a part of the layers, the registry gives
+   the missing ones, and their digests are checked.
 5. **Scan.** Trivy, Grype and OSV-Scanner compare the lists with their
    vulnerability databases. A vulnerability that is known under several numbers
    counts once.
@@ -24,6 +25,23 @@ version is kept out.
    with the same options.
 8. **Verify.** Every container must run the new version, become healthy and stay
    so. What was sick before the update does not count.
+
+## What is installed is never downloaded again
+
+Super Gate has two different jobs:
+
+| | A new version | What is installed |
+|---|---|---|
+| Question | may it come in? | did somebody find a new vulnerability in it? |
+| When | `CHECK_TIMES` | `AUDIT_TIMES`, and as the measure for a new version |
+| Where it comes from | the registry | the server itself |
+| Download | yes, exactly this digest | never |
+
+The newer image store of Docker shares layers between images. It can happen that
+it does not hold all original layers of an app that runs. All files are still on
+the server, unpacked. Super Gate then reads these files. For this, it makes a
+container of the same image, copies the files and deletes the container. The
+container never starts, has no network, and the running app is not touched.
 
 ## What keeps a version out
 

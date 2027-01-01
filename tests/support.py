@@ -149,13 +149,15 @@ class FakeDocker:
         if parts == ["json"]:
             return [self._row(row) for row in self.containers.values()]
         if parts == ["create"]:
-            image_id = self.tags[body["Image"]]
+            image_id = self.tags.get(body["Image"], body["Image"])
             labels = body.get("Labels") or {}
             number = self.add_container(options["name"], body["Image"], image_id, labels=labels)
             self.containers[number]["status"] = "Created"
             return {"Id": number}
 
-        # Everything else is about one container
+        # Everything else is about one container. Docker takes the id or the name
+        by_name = {row["Name"].lstrip("/"): number for number, row in self.containers.items()}
+        parts = [by_name.get(parts[0], parts[0]), *parts[1:]]
         if parts[0] not in self.containers:
             raise DockerError("no such container", 404)
         row = self.containers[parts[0]]

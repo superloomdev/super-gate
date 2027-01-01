@@ -6,7 +6,7 @@ decision.
 
 ## Current state
 
-- Version 0.1.2 is released.
+- Version 0.1.3 is tagged.
 - Tested with real servers: replacement of a container through the socket,
   deployment through Portainer, both image stores of Docker.
 
@@ -15,11 +15,18 @@ decision.
 - Docker has two image stores. In the containerd store, the image id is the
   digest of the index. In the classic store, it is the digest of the
   configuration. Never compare an id with a digest of the registry.
+- In the containerd store, Docker can miss layers of an image that runs. Its
+  copy then names all layers and holds none of them.
 - `wait_until_well` compares image ids, because tags can move.
 - OSV-Scanner reads a file only when its name ends with `.cdx.json`.
 - The first download of the databases took between 3 and 5 minutes on two servers.
 
 ## Log
+
+### 2027-01-01, sj00 (claude)
+
+- 0.1.3: makes a full copy of an image when Docker gives only a part of it. New
+  versions use the registry, installed ones the files on the server.
 
 ### 2026-12-31, sj00 (claude)
 

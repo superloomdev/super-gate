@@ -52,6 +52,21 @@ class InstallTest(unittest.TestCase):
         world.publish("postgres:18", "b")
         self.assertEqual(Updates(world.app).run("test")["installed"], 1)
 
+    def test_should_never_leave_the_tag_when_newer_ones_exist(self) -> None:
+        # 18 gets the next 18.x and never 19. A full version stays as it is
+        world = World()
+        old = world.docker.add_image("postgres", "a")
+        for name, tag in (("major", "18"), ("exact", "18.1.0")):
+            world.docker.add_container(name, f"postgres:{tag}", old)
+        world.registry["postgres:18.1.0"] = "sha256:" + "A" * 64
+        new = world.publish("postgres:18", "b")
+        world.publish("postgres:19", "c")
+        world.publish("postgres:latest", "c")
+        self.assertEqual(Updates(world.app).run("test")["installed"], 1)
+        found = {name: world.docker.running(name) for name in ("major", "exact")}
+        self.assertEqual((found["major"]["Image"], found["exact"]["Image"]), (new, old))
+        self.assertEqual(found["major"]["Config"]["Image"], "postgres:18")
+
     def test_should_keep_the_old_version_for_days_when_updated(self) -> None:
         world = World(KEEP_PREVIOUS="3d")
         old = world.docker.add_image("team/app", "a")

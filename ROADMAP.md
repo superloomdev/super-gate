@@ -9,4 +9,5 @@ Ideas with their reason. Nothing here is a promise.
 | Update Super Gate itself | nobody likes to do it by hand | version 0.3 |
 | Very small servers | the scanners need more memory than they have | the scan of a large image was measured |
 | Files that an app changed since its image | a warning when something was added to a running app | the list of Docker is useful in tests |
+| Tell about a newer major version | `postgres:18` never says that 19 exists | somebody asks for it |
 | Podman | its API is nearly the same | somebody can test it |

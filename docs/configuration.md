@@ -85,6 +85,30 @@ services:
 - Never put a password into a label. Every program with access to Docker can
   read it.
 
+## Tags
+
+Super Gate follows exactly the tag that you wrote. It never changes it, and it
+never edits your Compose file.
+
+| Your tag | What comes in |
+|---|---|
+| `postgres:18` | 18.1, 18.2 and so on. Never 19 |
+| `postgres:18.1` | repairs of 18.1. Never 18.2 |
+| `team/app:1.2.3` | nothing, unless its maker publishes 1.2.3 again |
+| `team/app:latest` | everything, also a new major version |
+| `team/app@sha256:...` | nothing, ever |
+
+The maker of an image moves a tag such as `18` to each new 18.x. So the tag says
+how far an update may go, and your file is always right.
+
+- For apps that keep data, such as databases, use the major version: `postgres:18`.
+- Not every maker has such tags. The page of the image, for example on Docker Hub,
+  lists them.
+- Signs from other tools, such as `^1.2`, `~1.2` or `1.x`, are not valid in the
+  name of an image. Write `1` or `1.2` in their place.
+- To go to the next major version, change the tag yourself, after a look at the
+  release notes.
+
 ## Which rule wins
 
 1. `MODE=notify`: nothing is installed on this server, whatever follows.

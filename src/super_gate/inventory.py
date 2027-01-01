@@ -191,5 +191,5 @@ def _update(row: Row) -> str:
     # Only updates by this program stand in the log
     last = row["last_update"]
     if not last:
-        return f"No update in the last {HISTORY_DAYS} days"
+        return f"Not updated by Super Gate in the last {HISTORY_DAYS} days"
     return f"Last update: {last['time'][:16].replace('T', ' ')}, {last['result']}"

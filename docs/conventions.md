@@ -41,7 +41,8 @@ Settled small decisions. Search here before you invent a form.
 
 - `unittest`, names read `test_should_<behavior>_when_<condition>`.
 - A bug gets a test that fails before the repair.
-- No test needs Docker, a network or a scanner.
+- No test in `tests/` needs Docker, a network or a scanner. `scripts/test-docker.py`
+  needs all of them, and runs before a release.
 
 ## Documents
 

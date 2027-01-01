@@ -51,6 +51,9 @@ the app stricter. A wrong label makes the app stricter.
 U19. `approve` takes the whole group. A new start program is accepted only for the
 images that the person named.
 
+U20. The tag of an app never changes, and no file of the operator is edited. A tag
+says how far an update may go.
+
 ## 4. Audit
 
 A1. Every running image is scanned at the times of `AUDIT_SCHEDULE`.

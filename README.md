@@ -20,6 +20,7 @@ the speed of automatic updates with a security check in front of every one.
 ## What it does
 
 - **Detects** new versions of every running image, on your schedule.
+- **Respects** your tags: `postgres:18` gets every 18.x and never becomes 19.
 - **Holds** each new version for a set time, 24 hours by default, so that a
   compromised release can be found and withdrawn first.
 - **Scans** it with three independent scanners, before it is ever started.

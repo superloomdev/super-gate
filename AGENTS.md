@@ -62,6 +62,7 @@ bash scripts/test.sh             # all tests, no Docker needed
 bash scripts/audit.sh            # em dashes, private data, secrets
 python3 scripts/update-scanners.py   # newest scanners into the Dockerfile
 docker build -t super-gate:dev . # the image
+python3 scripts/test-docker.py super-gate:dev   # a real, throwaway Docker, before a release
 ```
 
 Run the first three before each commit.

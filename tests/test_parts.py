@@ -20,6 +20,7 @@ from super_gate.main import main
 from super_gate.notify import Notifier, message
 from super_gate.settings import FORMATS, SettingsError, load
 from super_gate.state import State
+from super_gate.updates import Updates
 from tests.support import World, flaw
 
 NOW = datetime.datetime(2026, 12, 31, 12, 0)
@@ -255,6 +256,11 @@ class BuildsTest(unittest.TestCase):
         self.assertNotEqual(self.world.docker.running("app")["Image"], self.old)
         builds.run(self.world.app, "test")
         self.assertEqual(self.built, 1)
+
+    def test_should_never_take_its_image_from_a_registry(self) -> None:
+        self.world.docker.images[self.old]["RepoDigests"] = ["mine/app@sha256:1"]
+        self.world.registry["mine/app:latest"] = "sha256:stranger"
+        self.assertEqual(Updates(self.world.app).run("test")["checked"], 0)
 
     def test_should_wait_when_the_base_is_fresh(self) -> None:
         folder = str(self.world.settings.builds_dir)

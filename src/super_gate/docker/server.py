@@ -218,12 +218,19 @@ class Server:
             details = self.image(image_id)
         except DockerError:
             return (), {}
-        rows = details.get("RepoDigests") or []
+        rows = [] if _is_built_here(details) else details.get("RepoDigests") or []
         digests = tuple(str(row).split("@", 1)[1] for row in rows if "@" in str(row))
         return digests, dict((details.get("Config") or {}).get("Labels") or {})
 
 
 # === Private Helpers ===
+
+
+def _is_built_here(details: dict[str, Any]) -> bool:
+    # The newer image store gives a digest also to an image that was built on the server. Asking a
+    # registry for it would be wrong: somebody else could publish an image under the same name
+    origin = details.get("Identity") or {}
+    return "Build" in origin and "Pull" not in origin
 
 
 def _container(

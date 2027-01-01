@@ -50,6 +50,8 @@ def is_checked(app: App, container: Container) -> bool:
     # An image from this server has no registry, and a fixed digest never moves
     if not container.digests or names.is_pinned(container.image):
         return False
+    if _is_built_here(app, container):
+        return False
     return app.rule(container).mode != OFF
 
 

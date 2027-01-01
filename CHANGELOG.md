@@ -20,6 +20,8 @@
 - A label that the maker put into an image counts only when it is stricter.
 - An empty package list of Grype is an error and is read again. Before, it was
   kept.
+- An image that was built on the server is never looked up in a registry. Before,
+  the newer image store of Docker made it look like a downloaded one.
 - `EXCLUDE_IMAGES` wins when an image is also in `NOTIFY_IMAGES`.
 
 ## 0.1.3 (2027-01-01)

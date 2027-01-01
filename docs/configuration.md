@@ -131,7 +131,8 @@ itself.
   waits, and their vulnerabilities.
 
 An image that was built on the server has no registry, so nobody can say whether
-a new version exists. It is scanned and listed. [Your own images](builds.md)
+a new version exists. Super Gate never asks a registry for it, because a stranger
+could publish an image under the same name. It is scanned and listed. [Your own images](builds.md)
 shows how to update such images automatically.
 
 ## Scans and updates

@@ -54,6 +54,9 @@ images that the person named.
 U20. The tag of an app never changes, and no file of the operator is edited. A tag
 says how far an update may go.
 
+U21. An image that was built on the server is never asked for in a registry, and
+never replaced by one from there.
+
 ## 4. Audit
 
 A1. Every running image is scanned at the times of `AUDIT_SCHEDULE`.

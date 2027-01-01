@@ -300,6 +300,20 @@ class ManualTest(unittest.TestCase):
         wanted = ("not checked", "it was built on the server")
         self.assertEqual(self._states(world)["home/tool:local"], wanted)
 
+    def test_should_not_ask_a_registry_when_the_image_was_built_here(self) -> None:
+        # The newer image store has a digest for it. A stranger has published the same name
+        world = World()
+        image_id = world.docker.add_image("home/tool", "a")
+        world.docker.images[image_id]["Identity"] = {"Build": [{"Ref": "x"}]}
+        world.docker.add_container("tool", "home/tool:latest", image_id)
+        world.publish("home/tool:latest", "b")
+        numbers = Updates(world.app).run("test")
+        self.assertEqual((numbers["checked"], numbers["installed"], numbers["errors"]), (0, 0, 0))
+        wanted = ("not checked", "it was built on the server")
+        self.assertEqual(self._states(world)["home/tool:latest"], wanted)
+        world.docker.images[image_id]["Identity"] = {"Pull": [{"Repository": "home/tool"}]}
+        self.assertEqual(Updates(world.app).run("test")["installed"], 1)
+
     def test_should_say_blocked_or_up_to_date_when_it_knows(self) -> None:
         world = World(NOTIFY_IMAGES="team/*")
         for name, letter in (("bad", "a"), ("same", "b")):

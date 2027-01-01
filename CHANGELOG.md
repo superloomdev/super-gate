@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (not released)
+## 0.2.0 (2027-01-02)
 
 - Better names for settings, with units in the values: `MIN_AGE=24h`,
   `CHECK_SCHEDULE=0 */6 * * *`. The old names work until 1.0. The page Settings

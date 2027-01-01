@@ -6,7 +6,7 @@ decision.
 
 ## Current state
 
-- Version 0.2.0 is in work. Version 0.1.3 is tagged.
+- Version 0.2.0 is tagged.
 - Tested with real servers: replacement of a container through the socket,
   deployment through Portainer, both image stores of Docker.
 

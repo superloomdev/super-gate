@@ -292,7 +292,7 @@ class InventoryTest(unittest.TestCase):
         states = {row["app"]: (row["state"], row["mode"]) for row in found}
         wanted = {
             "same": ("up to date", "update"),
-            "fresh": ("too fresh, waits", "update"),
+            "fresh": ("waiting", "update"),
             "bad": ("blocked", "update"),
             "hand": ("waits for you", "notify"),
             "off": ("not checked", "off"),
@@ -303,7 +303,7 @@ class InventoryTest(unittest.TestCase):
         self.assertEqual(row["vulnerabilities"]["critical"], 0)
         text = inventory.text(found, silent)
         self.assertIn("# 5 apps on local", text)
-        self.assertLess(text.index("- bad: **blocked**"), text.index("- fresh: too fresh"))
+        self.assertLess(text.index("- bad: **blocked**"), text.index("- fresh: waiting"))
         self.assertIn("because: a label switches updates off", text)
 
     def test_should_show_the_last_update(self) -> None:

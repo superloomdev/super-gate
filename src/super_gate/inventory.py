@@ -20,7 +20,7 @@ from super_gate.moves import place
 # === Types ===
 
 CURRENT, READY, BLOCKED, FAILED = "up to date", "waits for you", "blocked", "update failed"
-FRESH, NEXT, UNKNOWN = "too fresh, waits", "comes at the next check", "not checked"
+FRESH, NEXT, UNKNOWN = "waiting", "comes at the next check", "not checked"
 LATE = (FAILED, READY, BLOCKED)
 HISTORY_DAYS = 90
 Row = dict[str, Any]
@@ -97,7 +97,7 @@ def message(server: str, found: list[Row]) -> tuple[str, str]:
     lines = [_numbers(here)]
     for row in here:
         if row["state"] in LATE:
-            lines.append(f"• {row['app']}: {row['state']}. {row['detail']}".rstrip(". ") + ".")
+            lines.append(f"• {row['app']}: {row['state']}: {row['detail']}".rstrip(".: ") + ".")
     sick = [row["app"] for row in here if not row["healthy"]]
     if sick:
         lines.append(f"Not healthy: {', '.join(sick)}.")

@@ -6,15 +6,17 @@
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from collections.abc import Iterable
 from typing import Any
 
-from super_gate import manual, names, space
+from super_gate import manual, names, policy, space
 from super_gate.app import App
 from super_gate.compare import differences, reasons_against
 from super_gate.docker.client import DockerError
-from super_gate.docker.server import Container, Server
+from super_gate.docker.server import Container
+from super_gate.moves import Move, groups, place, team
 from super_gate.news import News
+from super_gate.reading import log_scan, read_image, refresh_databases
 from super_gate.registry import RegistryError
 from super_gate.runner import ToolError
 from super_gate.scan.findings import Report
@@ -25,56 +27,15 @@ REPORT_AFTER_ERRORS = 3
 JUDGE_AGAIN_S = 23 * 3600
 
 
-@dataclass
-class Move:
-    """One image in one stack that has a new version."""
-
-    server: str
-    stack: str
-    image: str
-    containers: list[Container]
-    digest: str
-    new_id: str = ""
-
-    @property
-    def key(self) -> str:
-        """Returns the name of this place in the memory."""
-
-        # A stack can hold several images
-        return f"{self.server}/{self.stack or self.containers[0].name}/{self.image}"
-
-    @property
-    def old_id(self) -> str:
-        """Returns the version that runs now."""
-
-        # All containers of a move run the same version
-        return self.containers[0].image_id
-
-    def facts(self) -> dict[str, Any]:
-        """Returns the details that every event about this move has."""
-
-        # The same names in every event make the log easy to search
-        return {
-            "image": self.image,
-            "server": self.server,
-            "stack": self.stack,
-            "containers": [container.name for container in self.containers],
-            "running_digest": next(iter(self.containers[0].digests), ""),
-            "new_digest": self.digest,
-            "running_image_id": self.old_id,
-            "new_image_id": self.new_id,
-        }
-
-
 class Updates:
     """One run over all servers."""
 
-    def __init__(self, app: App, approved: str = "") -> None:
-        """Prepares a run. ``approved`` is an image that a person has checked by hand."""
+    def __init__(self, app: App, approved: Iterable[str] = ()) -> None:
+        """Prepares a run. ``approved`` are images that a person has checked by hand."""
 
         # The numbers for the last event of the run
         self._app = app
-        self._approved = names.normal(approved) if approved else ""
+        self._approved = {names.normal(image) for image in approved}
         self._numbers: dict[str, int] = dict.fromkeys(
             ("checked", "new", "installed", "blocked", "failed", "waiting", "errors"), 0
         )
@@ -82,17 +43,18 @@ class Updates:
         self._running: list[tuple[str, Container]] = []
         self._digests: dict[str, str] = {}
 
-    def run(self, reason: str, only: str = "") -> dict[str, int]:
-        """Checks all images, or one, and installs what may come in."""
+    def run(self, reason: str, only: Iterable[str] = ()) -> dict[str, int]:
+        """Checks all images, or some with their groups, and installs what may come in."""
 
         # All events of this run get the same number
         app, begin = self._app, time.monotonic()
+        only = {names.normal(image) for image in only}
         with app.log.run():
             app.log.write("check.started", f"Looking for new versions ({reason})", reason=reason)
-            moves = self._find(names.normal(only) if only else "")
+            moves = self._find(only)
             if moves:
                 refresh_databases(app)
-            for group in self._groups(moves):
+            for group in groups(app.settings, moves):
                 self._handle(group)
 
             # Forget blocked versions of places that are up to date or gone
@@ -102,6 +64,7 @@ class Updates:
                     table = app.state.part(part)
                     for key in [key for key in table if key not in current]:
                         table.pop(key)
+                self._forget_gone()
                 self._delete_old_versions()
                 self._list_manual()
             app.state.save()
@@ -118,41 +81,54 @@ class Updates:
             )
         return numbers
 
-    def _find(self, only: str) -> list[Move]:
+    def _find(self, only: set[str]) -> list[Move]:
         # Compare what runs with what the registry has. One question for each image
         app, digests = self._app, {}
         moves: dict[tuple[str, ...], Move] = {}
-        for name, server in app.servers.items():
-            try:
-                running = server.containers()
-            except (DockerError, KeyError, ValueError) as exc:
-                self._error("server.unreachable", f"{name} did not answer", exc, server=name)
+        for name, container in self._chosen(only):
+            image = names.normal(container.image)
+            if image not in digests:
+                digests[image] = self._ask(image)
+            new = digests[image]
+            if not new or new in container.digests:
                 continue
-
-            # A container counts when its image can change and no setting takes it out
-            for container in running:
-                image = names.normal(container.image)
-                self._running.append((name, container))
-                if not manual.is_checked(app, container) or (only and image != only):
-                    continue
-                if image not in digests:
-                    digests[image] = self._ask(image)
-                new = digests[image]
-                if not new or new in container.digests:
-                    continue
-                place = (name, container.stack or container.name, image, container.image_id)
-                if place not in moves:
-                    moves[place] = Move(name, container.stack, image, [], new)
-                moves[place].containers.append(container)
+            key = (place(name, container), container.image_id)
+            if key not in moves:
+                moves[key] = Move(name, container.stack, image, [], new)
+            moves[key].containers.append(container)
 
         # Write down each find before anything happens
         self._digests = digests
+        app.state.part("newest").update({image: new for image, new in digests.items() if new})
         self._numbers["checked"] = len(digests)
         self._numbers["new"] = len(moves)
         for move in moves.values():
             text = f"New version of {move.image} for {_list(move)} on {move.server}"
             app.log.write("update.found", text, **move.facts())
         return list(moves.values())
+
+    def _chosen(self, only: set[str]) -> list[tuple[str, Container]]:
+        # Every running container, except those that a rule takes out
+        app = self._app
+        for name, server in app.servers.items():
+            try:
+                found = server.containers()
+            except (DockerError, KeyError, ValueError) as exc:
+                self._error("server.unreachable", f"{name} did not answer", exc, server=name)
+                continue
+            self._running += [(name, container) for container in found]
+            for container in found:
+                for problem in policy.wrong_labels(container):
+                    text = f"A label of {container.name} on {name} is wrong: {problem}"
+                    facts = {"server": name, "container": container.name}
+                    app.log.write("label.wrong", text, "warning", **facts, problem=problem)
+        checked = [row for row in self._running if manual.is_checked(app, row[1])]
+        if not only:
+            return checked
+
+        # An image of a group never goes alone
+        teams = {team(app.settings, *row) for row in checked if names.normal(row[1].image) in only}
+        return [row for row in checked if team(app.settings, *row) in teams]
 
     def _ask(self, image: str) -> str:
         # A registry can be down for a while. Say so only when it lasts
@@ -169,35 +145,19 @@ class Updates:
         errors.pop(image, None)
         return found
 
-    def _groups(self, moves: list[Move]) -> list[list[Move]]:
-        # Images that only work together stand in the setting GROUPS
-        together: dict[tuple[str, str, str], list[Move]] = {}
-        for move in moves:
-            name = names.repository(move.image)
-            team = next(("+".join(g) for g in self._app.settings.groups if name in g), move.image)
-            place = move.stack or move.containers[0].name
-            together.setdefault((move.server, place, team), []).append(move)
-        return list(together.values())
-
     def _handle(self, group: list[Move]) -> None:
-        # A version that failed before stays out until there is a newer one
-        app, failed = self._app, self._app.state.part("failed")
-        for move in group:
-            known = failed.get(move.key, {}).get("digest") == move.digest
-            if known and move.image != self._approved:
-                self._numbers["waiting"] += 1
-                text = f"{move.image} stays as it is, because this version already failed"
-                app.log.write("update.skipped", text, **move.facts())
-                return
-            if self._is_too_new(move) or self._was_judged(move):
-                return
+        # Ask about every image, so that the time of all of them starts now
+        app = self._app
+        waits = [self._must_wait(move) for move in group]
+        if any(waits) or self._were_judged(group):
+            return
 
         # Download, scan and compare each image. A problem ends the work on this group only
         try:
             if self._has_no_room(group):
                 return
             verdicts = [(move, self._judge(move)) for move in group]
-        except (DockerError, ToolError, OSError, ValueError, KeyError) as exc:
+        except (DockerError, RegistryError, ToolError, OSError, ValueError, KeyError) as exc:
             text = f"{group[0].image} could not be checked"
             self._error("update.not_checked", text, exc, **group[0].facts())
             self._count_error(group[0], exc)
@@ -211,7 +171,7 @@ class Updates:
         # One image that must stay out keeps its whole group out
         if any(against for _, against in verdicts):
             self._block(verdicts)
-        elif app.settings.mode == "notify" or any(self._asks_first(move) for move in group):
+        elif any(app.rule(c).mode == policy.NOTIFY for move in group for c in move.containers):
             self._tell(group)
         else:
             self._install(group)
@@ -233,12 +193,6 @@ class Updates:
             app.notifier.send("critical", f"Not enough disk space on {name}", body)
         return True
 
-    def _asks_first(self, move: Move) -> bool:
-        # A label or a setting wants a message in place of an update
-        app = self._app
-        by_name = names.matches(move.image, app.settings.notify_images)
-        return by_name or any(c.is_notify_only or app.is_own(c) for c in move.containers)
-
     def _list_manual(self) -> None:
         # The report shows them, so that nobody forgets them
         rows = manual.rows(self._app, self._running, self._digests)
@@ -246,34 +200,57 @@ class Updates:
         text = f"{len(rows)} apps are updated by hand, {waiting} have a new version"
         self._app.log.write("manual.listed", text, apps=rows)
 
-    def _is_too_new(self, move: Move) -> bool:
-        # A person who approved a version does not want to wait
-        left = self._app.minutes_to_wait(move.image, move.digest)
-        if not left or move.image == self._approved:
+    def _must_wait(self, move: Move) -> bool:
+        # A version that failed before stays out until there is a newer one
+        app = self._app
+        age = policy.min_age_s(app.settings, move.containers)
+        left = app.minutes_to_wait(move.image, move.digest, age)
+        if self._approved:
+            return False
+        if app.state.part("failed").get(move.key, {}).get("digest") == move.digest:
+            self._numbers["waiting"] += 1
+            text = f"{move.image} stays as it is, because this version already failed"
+            app.log.write("update.skipped", text, **move.facts())
+            return True
+        if not left:
             return False
         self._numbers["waiting"] += 1
         text = f"{move.image} on {move.server} waits {left} more minutes, because it is very fresh"
-        self._app.log.write("update.waiting", text, **move.facts(), minutes_left=left)
+        app.log.write("update.waiting", text, **move.facts(), minutes_left=left)
         return True
 
-    def _was_judged(self, move: Move) -> bool:
+    def _were_judged(self, group: list[Move]) -> bool:
         # The same version against the same version gives the same answer, so a new download would
-        # be a waste. After a day the flaw databases may know more
-        row = self._app.state.part("judged").get(move.key, {})
-        same = row.get("digest") == move.digest and row.get("old_id") == move.old_id
-        fresh = time.time() - float(row.get("at", 0)) < JUDGE_AGAIN_S
-        if not (same and fresh) or move.image == self._approved:
-            return False
-        self._numbers["waiting"] += 1
-        text = f"{move.image} on {move.server} still waits. This version was scanned today"
-        self._app.log.write("update.skipped", text, **move.facts())
+        # be a waste. After a day the vulnerability databases may know more
+        judged = self._app.state.part("judged")
+        for move in group:
+            row = judged.get(move.key, {})
+            same = row.get("digest") == move.digest and row.get("old_id") == move.old_id
+            fresh = time.time() - float(row.get("at", 0)) < JUDGE_AGAIN_S
+            if self._approved or not (same and fresh):
+                return False
+        self._numbers["waiting"] += len(group)
+        for move in group:
+            text = f"{move.image} on {move.server} still waits. This version was scanned today"
+            self._app.log.write("update.skipped", text, **move.facts())
         return True
+
+    def _forget_download(self, move: Move) -> None:
+        # On a server that only tells, nothing was downloaded
+        if self._app.settings.mode == policy.UPDATE:
+            server = self._app.servers[move.server]
+            server.remove_image(move.new_id, force=move.new_id != move.old_id)
 
     def _judge(self, move: Move) -> list[str]:
         # The server downloads exactly this version. The running container is not touched
         app, server = self._app, self._app.servers[move.server]
-        move.new_id = server.download(move.image, move.digest)
-        read_image(app, server, move.image, move.new_id, installed=False)
+        if app.settings.mode == policy.UPDATE:
+            move.new_id = server.download(move.image, move.digest)
+            read_image(app, server, move.image, move.new_id, installed=False)
+        else:
+            remote = app.remote(move.image, move.digest, server.image(move.old_id))
+            move.new_id = remote.id
+            read_image(app, remote, move.image, move.new_id, installed=False)
         new = self._scan(move, move.new_id, "new")
 
         # The running version is the measure. Without it, the new one must be clean
@@ -287,7 +264,7 @@ class Updates:
             self._error("compare.failed", text, exc, **move.facts())
 
         # Write down the whole comparison, also when all is well
-        against = reasons_against(new, old, change, move.image == self._approved)
+        against = reasons_against(new, old, change, move.image in self._approved)
         app.log.write(
             "update.compared",
             f"{move.image}: " + ("must stay out" if against else "may come in"),
@@ -311,7 +288,7 @@ class Updates:
         # Keep the reason, delete the download, tell it once
         app, blocked = self._app, self._app.state.part("blocked")
         for move, against in verdicts:
-            app.servers[move.server].remove_image(move.new_id, force=move.new_id != move.old_id)
+            self._forget_download(move)
             if not against:
                 text = f"{move.image} waits, because it must be updated together with others"
                 app.log.write("update.held", text, **move.facts())
@@ -332,7 +309,7 @@ class Updates:
         # The scan is done, a person decides
         app, told = self._app, self._app.state.part("available")
         for move in group:
-            app.servers[move.server].remove_image(move.new_id, force=move.new_id != move.old_id)
+            self._forget_download(move)
             self._numbers["waiting"] += 1
             text = f"{move.image} has a new version that passed the gate"
             app.log.write("update.available", text, **move.facts())
@@ -352,9 +329,9 @@ class Updates:
             for move in group:
                 server.tag(move.image, move.new_id)
             app.deployers[first.server].deploy(first.stack, containers, wanted)
-            settings = app.settings
+            limit = policy.health_timeout_s(app.settings, containers)
             problem = server.wait_until_well(
-                first.stack, wanted, sick, settings.health_wait_s, settings.stable_s
+                first.stack, wanted, sick, limit, app.settings.stable_s
             )
         except (DockerError, ValueError, KeyError) as exc:
             problem = str(exc)
@@ -398,6 +375,13 @@ class Updates:
             state.part("previous")[f"{move.server}|{move.old_id}"] = row
         state.save()
 
+    def _forget_gone(self) -> None:
+        # The newest version of an image that nobody runs any more is of no use
+        newest = self._app.state.part("newest")
+        running = {names.normal(container.image) for _, container in self._running}
+        for image in [image for image in newest if image not in running]:
+            newest.pop(image)
+
     def _delete_old_versions(self) -> None:
         # Forget when a version was first seen after three months, so that the memory stays small
         seen = self._app.state.part("first_seen")
@@ -419,65 +403,6 @@ class Updates:
         # Every problem is in the log with its cause
         self._numbers["errors"] += 1
         self._app.log.write(event, f"{text}: {exc}", "error", **data, problem=str(exc))
-
-
-# === Public API ===
-
-
-def refresh_databases(app: App) -> None:
-    """Gets the newest flaw databases and writes down a problem."""
-
-    # The first download is more than a gigabyte, so say what takes so long
-    if app.scanner.is_fresh:
-        return
-    app.log.write("database.started", "Getting the newest vulnerability databases")
-
-    # A scan with a database of yesterday is still a scan
-    for problem in app.scanner.refresh():
-        app.log.write("database.failed", problem, "error")
-
-
-def read_image(
-    app: App, server: Server, image: str, image_id: str, *, installed: bool = True
-) -> None:
-    """Reads an image that nobody has read before, and writes down that it did."""
-
-    # A large image takes a minute or more, so the log shows the progress
-    begin = time.monotonic()
-    if app.contents.read(server, image, image_id, installed):
-        app.log.write(
-            "image.read",
-            f"Read the content of {image} on {server.name}",
-            image=image,
-            image_id=image_id,
-            server=server.name,
-            size_mb=app.contents.facts(image_id)["size_mb"],
-            read_from=app.contents.facts(image_id)["read_from"],
-            seconds=round(time.monotonic() - begin),
-        )
-
-
-def log_scan(app: App, report: Report, which: str, server: str) -> None:
-    """Writes one event with the result of every scanner."""
-
-    # The numbers stand in the log, every single finding stands in the report file
-    flagged = report.flagged()
-    counts = report.counts()
-    app.log.write(
-        "image.scanned",
-        f"Scanned {report.image} ({which}): "
-        + (", ".join(f"{v} {k.replace('_', ' ')}" for k, v in counts.items() if v) or "clean"),
-        "warning" if report.ids("malicious") else "info",
-        image=report.image,
-        image_id=report.image_id,
-        which=which,
-        server=server,
-        system=report.system,
-        counts=counts,
-        flagged=flagged,
-        tools=report.tools,
-        report=str(app.scanner.report_path(report.image_id)),
-    )
 
 
 # === Private Helpers ===

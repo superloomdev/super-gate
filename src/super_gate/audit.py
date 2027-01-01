@@ -13,9 +13,9 @@ from typing import Any
 from super_gate import names
 from super_gate.app import App
 from super_gate.docker.client import DockerError
+from super_gate.reading import log_scan, read_image, refresh_databases
 from super_gate.runner import ToolError
 from super_gate.scan.findings import Report
-from super_gate.updates import log_scan, read_image, refresh_databases
 
 # === Types ===
 

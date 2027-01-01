@@ -19,6 +19,7 @@ from super_gate.notify import Notifier
 from super_gate.registry import RegistryError
 from super_gate.scan.contents import Contents
 from super_gate.scan.findings import Finding, ToolAnswer
+from super_gate.scan.remote import RemoteImage
 from super_gate.scan.rules import Rules
 from super_gate.scan.scanner import Scanner
 from super_gate.settings import Settings, load
@@ -68,7 +69,7 @@ class FakeDocker:
         self._count += 1
         number = f"{self._count:064x}"[::-1]
         stack = changes.get("stack", "")
-        labels = dict(changes.get("labels", {}))
+        labels = {**self.images[image_id]["Config"]["Labels"], **changes.get("labels", {})}
         labels |= {"com.docker.compose.project": stack} if stack else {}
         self.tags.setdefault(image, image_id)
         self.containers[number] = {
@@ -113,6 +114,12 @@ class FakeDocker:
 
         # A test wants exactly one
         return next(row for row in self.containers.values() if row["Name"] == "/" + name)
+
+    def image_with(self, digest: str) -> dict[str, Any]:
+        """Returns the version with this digest."""
+
+        # The digest is the letter of the image in upper case
+        return self.images["sha256:" + digest.removeprefix("sha256:").lower()]
 
     def _find(self, ref: str) -> dict[str, Any]:
         # By id, by digest or by tag
@@ -235,8 +242,8 @@ class World:
 
         # Times are short, because nothing here is slow
         self.folder = Path(tempfile.mkdtemp())
-        base = {"DATA_DIR": str(self.folder), "HEALTH_WAIT_S": "1", "SCANNERS": "trivy"}
-        base |= {"MIN_AGE_MINUTES": "0", "MIN_FREE_GB": "0"}
+        base = {"DATA_DIR": str(self.folder), "HEALTH_TIMEOUT": "1s", "SCANNERS": "trivy"}
+        base |= {"MIN_AGE": "0", "MIN_FREE_SPACE": "0"}
         base |= {"SERVERS_FILE": str(self.folder / "none"), "RULES_FILE": str(self.folder / "none")}
         self.settings: Settings = load({**base, **env})
         self.docker = FakeDocker()
@@ -258,6 +265,7 @@ class World:
             servers={"local": server},
             deployers={"local": Recreate(server)},
             digest=self._digest,
+            remote=self._remote,
         )
 
     def events(self, name: str = "") -> list[dict[str, Any]]:
@@ -279,6 +287,24 @@ class World:
         if image not in self.registry:
             raise RegistryError(f"no answer for {image}")
         return self.registry[image]
+
+    def _remote(self, image: str, digest: str, like: dict[str, Any]) -> RemoteImage:
+        # A registry with the images of this world. One image id is enough as a piece
+        row = self.docker.image_with(digest)
+        config = {
+            "config": row["Config"],
+            "rootfs": {"diff_ids": row["RootFS"]["Layers"]},
+            "history": [{"created_by": step} for step in row["steps"]],
+        }
+
+        def piece(_image: str, _digest: str, target: BinaryIO) -> None:
+            """Gives the configuration for every piece."""
+
+            # The fake scanners never look at a layer
+            target.write(json.dumps(config).encode())
+
+        manifest = {"config": {"digest": row["Id"]}, "layers": []}
+        return RemoteImage(image, digest, like, lambda _image, _digest: manifest, piece)
 
     def _scan(self, folder: Path, limit_s: int) -> tuple[ToolAnswer, str]:
         # The folder has the id of the image as its name

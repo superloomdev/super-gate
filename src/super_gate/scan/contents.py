@@ -18,10 +18,10 @@ from pathlib import Path
 from typing import Any
 
 from super_gate import registry
-from super_gate.docker.server import Server
 from super_gate.runner import ToolError, run
 from super_gate.scan import pieces
 from super_gate.scan.grype import NO_UPDATE
+from super_gate.scan.remote import Source
 from super_gate.settings import Settings
 
 # === Types ===
@@ -43,6 +43,7 @@ class Contents:
         # A Java program makes Trivy fetch a second database in the middle of the reading
         self._limit_s = settings.scan_timeout_s * 3
         self._scanners = settings.scanners
+        self._may_change = settings.mode == "update"
         self._fetch: pieces.Fetch = registry.piece
         self.folder = settings.data_dir / "contents"
         self._work = settings.data_dir / "tmp"
@@ -62,10 +63,10 @@ class Contents:
         text = (self.path(image_id) / "facts.json").read_text(encoding="utf-8")
         return dict(json.loads(text))
 
-    def read(self, server: Server, image: str, image_id: str, installed: bool) -> bool:
-        """Reads an image from its server. Says False when that was done before.
+    def read(self, source: Source, image: str, image_id: str, installed: bool) -> bool:
+        """Reads an image from its server or registry. Says False when that was done before.
 
-        Nothing of an installed version is ever downloaded.
+        On a server with updates, nothing of an installed version is ever downloaded.
         """
 
         # Mark it as used, because unused lists are deleted
@@ -77,13 +78,13 @@ class Contents:
         work = Path(tempfile.mkdtemp(dir=self._work))
         try:
             copy = work / "image.tar"
-            source = self._copy(server, image, image_id, copy, installed)
+            read_from = self._copy(source, image, image_id, copy, installed)
             found = work / "found"
             found.mkdir()
             secrets = self._trivy(copy, found)
             if "grype" in self._scanners:
                 self._grype(copy, found)
-            facts = {**_facts(server, image, image_id, secrets), "read_from": source}
+            facts = {**_facts(source, image, image_id, secrets), "read_from": read_from}
             (found / "facts.json").write_text(json.dumps(facts, indent=1), encoding="utf-8")
             shutil.rmtree(self.path(image_id), ignore_errors=True)
             found.rename(self.path(image_id))
@@ -103,16 +104,17 @@ class Contents:
             if not facts.exists() or facts.stat().st_mtime < oldest:
                 shutil.rmtree(folder, ignore_errors=True)
 
-    def _copy(self, server: Server, image: str, image_id: str, copy: Path, installed: bool) -> str:
+    def _copy(self, source: Source, image: str, image_id: str, copy: Path, installed: bool) -> str:
         # The image store of the server has every layer in nearly all cases
         with copy.open("wb") as file:
-            server.export(image_id, file, self._limit_s)
+            source.export(image_id, file, self._limit_s)
         gone = pieces.missing(copy)
         if not gone:
-            return "image store"
+            return source.store
 
-        # A new version comes from the registry anyway
-        if not installed:
+        # A new version comes from the registry anyway. Where nothing may change, no container can
+        # be made for the reading, so the registry helps there too
+        if not installed or not self._may_change:
             pieces.from_registry(copy, image, gone, self._fetch)
             return "image store and registry"
 
@@ -120,8 +122,8 @@ class Contents:
         files = copy.with_suffix(".files")
         try:
             with files.open("wb") as file:
-                server.files(image_id, file, self._limit_s)
-            pieces.from_files(files, copy, server.image(image_id), server.steps(image_id))
+                source.files(image_id, file, self._limit_s)
+            pieces.from_files(files, copy, source.image(image_id), source.steps(image_id))
         finally:
             files.unlink(missing_ok=True)
         return "installed files"
@@ -163,7 +165,7 @@ class Contents:
             self._limit_s,
             NO_UPDATE,
         )
-        if not packages.exists():
+        if not packages.exists() or not packages.stat().st_size:
             raise ToolError(f"grype could not read the image: {done.err.strip()[-300:]}")
 
 
@@ -183,9 +185,9 @@ def package_path(part: dict[str, Any]) -> str:
 # === Private Helpers ===
 
 
-def _facts(server: Server, image: str, image_id: str, secrets: list[str]) -> dict[str, Any]:
+def _facts(source: Source, image: str, image_id: str, secrets: list[str]) -> dict[str, Any]:
     # Names of variables only. Their values can be secret
-    details = server.image(image_id)
+    details = source.image(image_id)
     config = details.get("Config") or {}
     labels = config.get("Labels") or {}
     label = "org.opencontainers.image."
@@ -205,7 +207,7 @@ def _facts(server: Server, image: str, image_id: str, secrets: list[str]) -> dic
         "ports": sorted(config.get("ExposedPorts") or {}),
         "variables": sorted(row.split("=", 1)[0] for row in config.get("Env") or []),
         "layers": (details.get("RootFS") or {}).get("Layers") or [],
-        "steps": [_step(step) for step in server.steps(image_id)],
+        "steps": [_step(step) for step in source.steps(image_id)],
         "secrets": secrets,
     }
 

@@ -21,7 +21,13 @@ registry -> updates -> server (download) -> contents (Trivy, Grype read the imag
 | Module | Job | May call |
 |---|---|---|
 | `names` | parts of an image name | nothing |
-| `settings` | read and check settings | files |
+| `values`, `cron` | words of a person: times, sizes, schedules | nothing |
+| `renamed` | old names of settings | nothing |
+| `settings` | read and check settings | files, `values`, `cron`, `renamed` |
+| `policy` | which rule counts for an app | `settings`, `values` |
+| `moves` | new versions, and which of them belong together | `settings` |
+| `reading` | read and scan one image, and log it | `App` |
+| `inventory` | every app with rule, state and vulnerabilities | `App`, `events` |
 | `events` | write and read the log | files |
 | `state` | memory, lock for one job at a time | files |
 | `runner` | start a program | the scanners |
@@ -36,6 +42,7 @@ registry -> updates -> server (download) -> contents (Trivy, Grype read the imag
 | `docker/deploy` | deploy a stack or replace a container | `docker/client`, `docker/server` |
 | `scan/contents` | read an image once | `runner`, `docker/server`, `scan/pieces` |
 | `scan/pieces` | make a full copy when Docker gives only a part | `registry` |
+| `scan/remote` | an image in the registry that answers like one on a server | `registry` |
 | `scan/trivy`, `scan/grype`, `scan/osv` | call one scanner, turn its output into findings | `runner` |
 | `scan/rules` | leave out false alarms | files |
 | `scan/scanner` | join all answers into one report | the files above |

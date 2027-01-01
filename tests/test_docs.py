@@ -15,11 +15,15 @@ ROOT = Path(__file__).resolve().parent.parent
 CODE = "\n".join(p.read_text(encoding="utf-8") for p in (ROOT / "src").rglob("*.py"))
 
 
+def cells(text: str) -> set[str]:
+    """The first cells of all tables of a text, as far as they are code."""
+    found = re.findall(r"^\| (`[^|]+`) \|", text, flags=re.MULTILINE)
+    return {name for cell in found for name in re.findall(r"`([^`]+)`", cell)}
+
+
 def table(page: str) -> set[str]:
-    """The first cells of all tables of a page, as far as they are code."""
-    text = (ROOT / "docs" / page).read_text(encoding="utf-8")
-    cells = re.findall(r"^\| (`[^|]+`) \|", text, flags=re.MULTILINE)
-    return {name for cell in cells for name in re.findall(r"`([^`]+)`", cell)}
+    """The same for a page."""
+    return cells((ROOT / "docs" / page).read_text(encoding="utf-8"))
 
 
 class DocsTest(unittest.TestCase):
@@ -28,12 +32,13 @@ class DocsTest(unittest.TestCase):
     def test_should_list_every_setting(self) -> None:
         code = (ROOT / "src/super_gate/settings.py").read_text(encoding="utf-8")
         used = set(re.findall(r'env(?:\.get\(|, )"([A-Z_]+)"', code))
-        listed = {name for name in table("configuration.md") if re.fullmatch("[A-Z_]+", name)}
+        page = (ROOT / "docs/configuration.md").read_text(encoding="utf-8").split("## Old names")[0]
+        listed = {name for name in cells(page) if re.fullmatch("[A-Z_]+", name)}
         self.assertEqual(used, listed - {"TZ"})
 
     def test_should_list_every_event(self) -> None:
-        kinds = "audit|build|check|compare|database|flaw|image|job|manual|notify|registry"
-        form = rf"(?:{kinds}|server|service|update)\.[a-z_]+"
+        kinds = "audit|build|check|compare|database|flaw|image|job|label|manual|notify|registry"
+        form = rf"(?:{kinds}|server|service|setting|update)\.[a-z_]+"
         used = set(re.findall(rf'"({form})"', CODE)) - {"image.tar"}
         listed = {name for name in table("logs.md") if re.fullmatch(form, name)}
         self.assertEqual(used, listed)

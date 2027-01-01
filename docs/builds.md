@@ -61,3 +61,5 @@ docker exec super-gate super-gate build home/tool
 
 This also approves a new start program, because you changed the Dockerfile
 yourself.
+
+With `MODE=notify`, nothing is built.

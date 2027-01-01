@@ -6,8 +6,10 @@ services:
     restart: unless-stopped
     environment:
       - TZ=Europe/Berlin
+      - SERVER_NAME=home
       - MODE=notify # Tells you about updates. Change it to update when you trust it
-      # - NOTIFY_URL=http://apprise:8000/notify/home
+      # - MIN_AGE=24h
+      # - NOTIFICATION_URL=http://apprise:8000/notify/home
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - super-gate:/data

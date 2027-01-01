@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import re
 import time
@@ -67,6 +68,23 @@ def piece(
     found = _patient(lambda: _copy(url, path, target, open_url), image, sleep)
     if found != digest:
         raise RegistryError(f"the registry gave other content for {digest[:19]} of {image}")
+
+
+def document(
+    image: str,
+    digest: str,
+    open_url: Callable[..., Any] = urllib.request.urlopen,
+    sleep: Callable[[float], None] = time.sleep,
+) -> dict[str, Any]:
+    """Returns the list of the pieces of exactly this version, or of its versions."""
+
+    # The digest is the checksum of the text
+    base, path = _address(image)
+    url, file = f"{base}/v2/{path}/manifests/{digest}", io.BytesIO()
+    found = _patient(lambda: _copy(url, path, file, open_url), image, sleep)
+    if found != digest:
+        raise RegistryError(f"the registry gave another version of {image}")
+    return dict(json.loads(file.getvalue()))
 
 
 # === Private Helpers ===

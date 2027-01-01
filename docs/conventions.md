@@ -16,8 +16,13 @@ Settled small decisions. Search here before you invent a form.
 
 ## Names
 
-- Units stand in the name: `limit_s`, `keep_days`, `size_mb`.
-- A setting is upper case, with its unit: `MIN_AGE_MINUTES`.
+- Units stand in the name of a variable in the code: `limit_s`, `size_mb`.
+- A setting is upper case without a prefix and without a unit. The value has the
+  unit: `MIN_AGE=24h`. Ends such as `_SCHEDULE`, `_TIMEOUT`, `_URL`, `_TOKEN` and
+  `_FILE` say what kind of value it takes.
+- A label is `super-gate.<name>` in lower case with hyphens: `super-gate.min-age`.
+- A setting or label that was published keeps its old name in `renamed.py` until
+  the next major version.
 - An event is `<thing>.<what happened>`: `update.blocked`.
 
 ## Words

@@ -14,9 +14,15 @@ from unittest import mock
 
 from super_gate.compare import differences, reasons_against
 from super_gate.registry import RegistryError
-from super_gate.runner import ToolError
+from super_gate.runner import Result, ToolError
 from super_gate.scan import grype, osv, pieces, trivy
-from super_gate.scan.contents import _secrets, _step, _write_installed, package_path
+from super_gate.scan.contents import (
+    Contents,
+    _secrets,
+    _step,
+    _write_installed,
+    package_path,
+)
 from super_gate.scan.findings import Finding, Report, ToolAnswer, one_number_each
 from super_gate.scan.rules import Rules, RulesError
 from tests.support import World, flaw
@@ -141,6 +147,24 @@ class ContentsTest(unittest.TestCase):
         self.assertEqual(package_path(parts[0]), "lib/a")
 
 
+class GrypeListTest(unittest.TestCase):
+    """The package list of Grype is kept for a long time, so it must be complete."""
+
+    def test_should_refuse_an_empty_list(self) -> None:
+        folder = Path(tempfile.mkdtemp())
+
+        def run(command: list[str], *_rest: Any) -> Result:
+            Path(command[3].split("=", 1)[1]).touch()
+            return Result(1, "", "no database", 0.1)
+
+        reader = Contents(World().settings)
+        with (
+            mock.patch("super_gate.scan.contents.run", run),
+            self.assertRaisesRegex(ToolError, "no database"),
+        ):
+            reader._grype(folder / "image.tar", folder)
+
+
 class RulesTest(unittest.TestCase):
     """False alarms with a reason."""
 
@@ -258,9 +282,11 @@ class PiecesTest(unittest.TestCase):
         with self.assertRaisesRegex(ToolError, "3 pieces are missing"):
             pieces.from_registry(copy, "a/b", pieces.missing(copy), fetch)
 
-    def _read(self, held: tuple[str, ...], installed: bool) -> tuple[World, str, list[str]]:
+    def _read(
+        self, held: tuple[str, ...], installed: bool, mode: str = "update"
+    ) -> tuple[World, str, list[str]]:
         # A server whose image store gives the prepared copy
-        world, asked, part = World(), [], self._copy(held).read_bytes()
+        world, asked, part = World(MODE=mode), [], self._copy(held).read_bytes()
         image_id = world.docker.add_image("team/app", "a")
 
         def save(path: str, target: BinaryIO, timeout_s: int) -> None:
@@ -287,6 +313,11 @@ class PiecesTest(unittest.TestCase):
         world, source, asked = self._read(("l1",), installed=False)
         self.assertEqual((source, len(asked)), ("image store and registry", 2))
         self.assertFalse(any("create" in call for call in world.docker.calls))
+
+    def test_should_make_no_container_when_the_server_only_tells(self) -> None:
+        world, source, asked = self._read(("l1",), installed=True, mode="notify")
+        self.assertEqual((source, len(asked)), ("image store and registry", 2))
+        self.assertFalse(any(call.startswith(("POST", "DELETE")) for call in world.docker.calls))
 
     def test_should_ask_nobody_when_the_image_store_has_everything(self) -> None:
         for installed in (True, False):

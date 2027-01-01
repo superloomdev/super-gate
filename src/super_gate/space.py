@@ -12,6 +12,7 @@ from itertools import chain
 from super_gate.app import App
 from super_gate.docker.client import DockerError
 from super_gate.docker.server import Container, Server
+from super_gate.policy import UPDATE
 
 # === Types ===
 
@@ -25,14 +26,15 @@ def missing(app: App, name: str, containers: list[Container]) -> str:
     """Says why new versions of these containers have no room. An empty text means enough."""
 
     # A new version is about as large as the running one
-    reserve = app.settings.min_free_gb * GB
+    reserve = app.settings.min_free_bytes
     if not reserve:
         return ""
     server = app.servers[name]
     sizes = [int(server.image(i).get("Size") or 0) for i in {c.image_id for c in containers}]
 
-    # The server keeps all new versions, the scan needs a copy of one at a time
-    free = _free_on(server, containers)
+    # The server keeps all new versions, the scan needs a copy of one at a time. A server that only
+    # tells downloads nothing, and the question would run a command there
+    free = _free_on(server, containers) if app.settings.mode == UPDATE else None
     if free is not None and free < sum(sizes) + reserve:
         return f"{name} has {_gb(free)} free, and {_gb(sum(sizes) + reserve)} are needed"
     here = shutil.disk_usage(app.settings.data_dir).free
@@ -46,7 +48,7 @@ def delete_old_versions(app: App) -> int:
 
     # The memory knows when each of them was replaced
     previous, errors = app.state.part("previous"), 0
-    limit_s = app.settings.keep_old_days * 86400
+    limit_s = app.settings.keep_previous_s
     for key, row in list(previous.items()):
         name, image_id = key.split("|", 1)
         if time.time() - float(row["since"]) < limit_s or name not in app.servers:

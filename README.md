@@ -8,7 +8,8 @@ Super Gate keeps your containers up to date and checks every new image before it
 is deployed. It scans the image with Trivy, Grype and OSV-Scanner, compares it
 with the version in production, and installs it only when it passes.
 
-It runs as a single container, on one Docker host or across many.
+It runs as a single container on each Docker host, with Docker itself or through
+Portainer.
 
 ## Why use it
 
@@ -29,6 +30,7 @@ the speed of automatic updates with a security check in front of every one.
   healthy.
 - **Audits** everything that runs, once a day, against the latest vulnerability
   data.
+- **Lists** every application with its rule, its state and its vulnerabilities.
 - **Reports** each decision through Apprise, ntfy, Discord or Slack, and in a
   structured JSON log that is ready for your monitoring and for AI agents.
 
@@ -89,9 +91,11 @@ volumes:
    docker exec super-gate super-gate report
    ```
 
-[Settings](docs/configuration.md) lists all options.
-[Several servers](docs/servers.md) shows how one Super Gate manages many Docker
-hosts through Portainer.
+`super-gate report --apps` lists every application on the server.
+
+[Settings](docs/configuration.md) lists all options, and the labels that set a
+rule for a single application. [Several servers](docs/servers.md) shows the setup
+for more than one Docker host, with or without Portainer.
 
 ## Scanners
 
@@ -110,8 +114,8 @@ does not allow that, set `SCANNERS=trivy,grype`.
 ## Security and limits
 
 - It has no web interface, no database and no open port.
-- It needs access to Docker, as every updater does. Read
-  [SECURITY.md](SECURITY.md) before you deploy it.
+- It needs full access to Docker, as every updater does. With `MODE=notify`, it
+  only reads. See [SECURITY.md](SECURITY.md) before you deploy it.
 - No scanner detects every threat. New malware that runs inside the normal
   program of an image, and is not in any database yet, can pass.
 - A failed update is reported with the command to go back. It is not reverted

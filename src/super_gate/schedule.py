@@ -11,6 +11,8 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from super_gate.cron import Cron
+
 # === Types ===
 
 BEAT_S = 20
@@ -21,21 +23,16 @@ JOB_LIMIT_S = 6 * 3600
 # === Public API ===
 
 
-def next_time(now: datetime.datetime, times: tuple[str, ...]) -> datetime.datetime | None:
-    """Returns the next moment out of times such as 06:00. None when there is no time."""
+def next_time(now: datetime.datetime, lines: tuple[Cron, ...]) -> datetime.datetime | None:
+    """Returns the next moment out of some lines of cron. None when there is no line."""
 
-    # Today first, then the same times tomorrow
-    moments = []
-    for day in (0, 1):
-        for text in times:
-            hour, minute = (int(part) for part in text.split(":"))
-            day_of = now + datetime.timedelta(days=day)
-            moments.append(day_of.replace(hour=hour, minute=minute, second=0, microsecond=0))
-    return min((moment for moment in moments if moment > now), default=None)
+    # The earliest one wins
+    moments = [line.after(now) for line in lines]
+    return min((moment for moment in moments if moment is not None), default=None)
 
 
 def forever(
-    jobs: list[tuple[str, tuple[str, ...], Callable[[], None]]],
+    jobs: list[tuple[str, tuple[Cron, ...], Callable[[], None]]],
     beat_file: Path,
     sleep: Callable[[float], None] = time.sleep,
     now: Callable[[], datetime.datetime] = datetime.datetime.now,
@@ -44,18 +41,18 @@ def forever(
     """Runs each job at its times, one job at a time. ``rounds`` ends the loop in tests."""
 
     # Plan all jobs once, then plan each again after its run
-    plan = {name: next_time(now(), times) for name, times, _ in jobs}
+    plan = {name: next_time(now(), lines) for name, lines, _ in jobs}
     count = 0
     while not rounds or count < rounds:
         count += 1
         beat(beat_file, "")
-        for name, times, job in jobs:
+        for name, lines, job in jobs:
             due = plan[name]
             if due is None or now() < due:
                 continue
             beat(beat_file, name)
             job()
-            plan[name] = next_time(now(), times)
+            plan[name] = next_time(now(), lines)
         sleep(BEAT_S)
 
 

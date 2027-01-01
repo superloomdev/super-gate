@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, BinaryIO
 from urllib.parse import quote, urlencode
 
@@ -19,6 +19,7 @@ from super_gate.docker.client import Api, DockerError
 
 LABEL = "super-gate"
 OLD_LABEL = "com.centurylinklabs.watchtower"
+Labels = dict[str, str]
 
 
 @dataclass(frozen=True)
@@ -33,25 +34,17 @@ class Container:
     status: str
     stack: str
     network_mode: str
-    labels: dict[str, str]
+    labels: Labels
     digests: tuple[str, ...] = ()
+    image_labels: Labels = field(default_factory=dict)
 
-    @property
-    def is_off(self) -> bool:
-        """Says whether a label takes the container out of the updates."""
+    def label(self, name: str) -> str:
+        """Returns one of our labels, such as ``min-age``. Only when a person wrote it."""
 
-        # The labels of Watchtower count too, so that nobody has to change them first
-        return any(self.labels.get(f"{p}.enable", "") == "false" for p in (LABEL, OLD_LABEL))
-
-    @property
-    def is_notify_only(self) -> bool:
-        """Says whether a label asks for a message in place of an update."""
-
-        # Both tools have a label for it
-        return (
-            self.labels.get(f"{LABEL}.mode", "") == "notify"
-            or self.labels.get(f"{OLD_LABEL}.monitor-only", "") == "true"
-        )
+        # Docker mixes in the labels of the image, and the maker of an image must not decide here
+        key = f"{LABEL}.{name}"
+        value = self.labels.get(key, "")
+        return "" if value == self.image_labels.get(key) else value.strip()
 
     @property
     def is_well(self) -> bool:
@@ -65,6 +58,8 @@ class Container:
 class Server:
     """The Docker API with the calls that this program needs."""
 
+    store = "image store"
+
     def __init__(self, name: str, api: Api) -> None:
         """Remembers the name for the log and the way to the server."""
 
@@ -77,13 +72,13 @@ class Server:
 
         # Many containers share an image, so ask for each image once
         rows = json.loads(self.api.call("GET", "/containers/json"))
-        known: dict[str, tuple[str, ...]] = {}
+        known: dict[str, tuple[tuple[str, ...], Labels]] = {}
         found = []
         for row in rows:
             image, image_id = self._image_name(row), row["ImageID"]
             if image_id not in known:
-                known[image_id] = self._digests(image_id)
-            found.append(_container(row, image, known[image_id]))
+                known[image_id] = self._image_facts(image_id)
+            found.append(_container(row, image, *known[image_id]))
         return found
 
     def image(self, ref: str) -> dict[str, Any]:
@@ -217,19 +212,23 @@ class Server:
         details = json.loads(self.api.call("GET", f"/containers/{row['Id']}/json"))
         return str(details["Config"]["Image"])
 
-    def _digests(self, image_id: str) -> tuple[str, ...]:
-        # An image that was built here has none
+    def _image_facts(self, image_id: str) -> tuple[tuple[str, ...], Labels]:
+        # The digests, and the labels of the maker. An image that was built here has no digest
         try:
-            rows = self.image(image_id).get("RepoDigests") or []
+            details = self.image(image_id)
         except DockerError:
-            return ()
-        return tuple(str(row).split("@", 1)[1] for row in rows if "@" in str(row))
+            return (), {}
+        rows = details.get("RepoDigests") or []
+        digests = tuple(str(row).split("@", 1)[1] for row in rows if "@" in str(row))
+        return digests, dict((details.get("Config") or {}).get("Labels") or {})
 
 
 # === Private Helpers ===
 
 
-def _container(row: dict[str, Any], image: str, digests: tuple[str, ...]) -> Container:
+def _container(
+    row: dict[str, Any], image: str, digests: tuple[str, ...], image_labels: Labels
+) -> Container:
     # The first name is the name that people use
     labels = row.get("Labels") or {}
     container_names = row.get("Names") or [row["Id"][:12]]
@@ -244,6 +243,7 @@ def _container(row: dict[str, Any], image: str, digests: tuple[str, ...]) -> Con
         network_mode=(row.get("HostConfig") or {}).get("NetworkMode", ""),
         labels=labels,
         digests=digests,
+        image_labels=image_labels,
     )
 
 

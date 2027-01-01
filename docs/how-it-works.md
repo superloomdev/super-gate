@@ -7,10 +7,12 @@ version is kept out.
 
 1. **Ask.** Super Gate asks the registry which digest a tag has now. Nothing is
    downloaded. If it is the digest that runs, that is all.
-2. **Wait.** A new version waits for a day (`MIN_AGE_MINUTES`). Many
+2. **Wait.** A new version waits for a day (`MIN_AGE`). Many
    compromised releases are found and withdrawn in that time.
+   Images of one group begin to wait at the same moment.
 3. **Download.** The server downloads exactly this digest. It gets no tag, and
-   the running app is not touched.
+   the running app is not touched. With `MODE=notify`, the server downloads
+   nothing. Super Gate then gets the files from the registry itself.
 4. **Read.** Trivy and Grype list what is inside: packages, secrets, layers,
    build steps, the start program. An image never changes, so this happens once
    for each version. When Docker holds only a part of the layers, the registry gives
@@ -33,7 +35,7 @@ Super Gate has two different jobs:
 | | A new version | What is installed |
 |---|---|---|
 | Question | may it come in? | did somebody find a new vulnerability in it? |
-| When | `CHECK_TIMES` | `AUDIT_TIMES`, and as the measure for a new version |
+| When | `CHECK_SCHEDULE` | `AUDIT_SCHEDULE`, and as the measure for a new version |
 | Where it comes from | the registry | the server itself |
 | Download | yes, exactly this digest | never |
 
@@ -42,6 +44,9 @@ it does not hold all original layers of an app that runs. All files are still on
 the server, unpacked. Super Gate then reads these files. For this, it makes a
 container of the same image, copies the files and deletes the container. The
 container never starts, has no network, and the running app is not touched.
+
+With `MODE=notify`, Super Gate makes no container either. In this rare case, it
+gets the missing layers from the registry.
 
 ## What keeps a version out
 
@@ -76,6 +81,10 @@ docker exec super-gate super-gate approve team/app:latest
 ```
 
 `approve` also skips the waiting time. Use it when a repair cannot wait.
+
+The images of its group come along, because they only work together. When two
+images of a group start another program, name both:
+`super-gate approve team/app:latest team/worker:latest`.
 
 ## When an update failed
 

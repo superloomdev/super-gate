@@ -17,6 +17,8 @@ for one thing.
 ## Start here
 
 1. Run `super-gate report --days 7`. It shows results, flagged images and errors.
+   `super-gate report --apps --json` gives every running app with its rule, its
+   state, its vulnerabilities and its last update.
 2. For one image, run `super-gate report --image <name> --days 30`.
 3. For details, filter the log files:
 
@@ -48,6 +50,8 @@ Every line has the same six fields:
 | Event | When | Important fields in `data` |
 |---|---|---|
 | `service.started` | the program started | `version`, `settings`, `scanners` |
+| `setting.old_name` | a setting has an old name that still works | `old`, `new` |
+| `label.wrong` | a label of an app has a wrong value, so the app is not updated | `server`, `container`, `problem` |
 | `check.started` | a check begins | `reason` |
 | `check.finished` | a check ended | `numbers`, `seconds` |
 | `update.found` | the registry has a new version | the update fields |
@@ -64,7 +68,7 @@ Every line has the same six fields:
 | `update.no_space` | there is not enough disk space for the download | the update fields, `problem` |
 | `update.not_checked` | download or scan failed | the update fields, `problem` |
 | `compare.failed` | the running version could not be read | the update fields, `problem` |
-| `image.read` | an image was read for the first time | `size_mb`, `seconds`, `server`, `read_from`: `image store`, `image store and registry` (only a new version) or `installed files` |
+| `image.read` | an image was read for the first time | `size_mb`, `seconds`, `server`, `read_from`: `image store`, `registry` (a new version with `MODE=notify`), `image store and registry` or `installed files` |
 | `image.scanned` | one version was scanned | `which`, `counts`, `flagged`, `tools`, `report` |
 | `image.deleted` | an old version left the disk | `image_id`, `server` |
 | `image.not_deleted` | an old version could not be deleted | `problem` |

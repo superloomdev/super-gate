@@ -16,14 +16,14 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
-from super_gate import builds_list, names
+from super_gate import builds_list, names, policy
 from super_gate.app import App
 from super_gate.compare import differences, reasons_against
 from super_gate.docker.client import DockerError
 from super_gate.docker.server import Container, Server
+from super_gate.reading import log_scan, read_image, refresh_databases
 from super_gate.registry import RegistryError
 from super_gate.runner import ToolError
-from super_gate.updates import log_scan, read_image, refresh_databases
 
 # === Types ===
 
@@ -36,6 +36,10 @@ _SKIP = ("__pycache__", ".git", ".bak")
 
 def run(app: App, reason: str, only: str = "") -> None:
     """Checks every image of the list, or one. One that is named is always built."""
+
+    # Nothing is built or installed on a server that only tells
+    if app.settings.mode != policy.UPDATE:
+        return
 
     # A build that fails must not stop the others
     with app.log.run():
@@ -100,7 +104,8 @@ def _handle(app: App, name: str, spec: dict[str, Any], by_hand: bool) -> None:
         return
 
     # A fresh base waits like every other new version
-    left = max((app.minutes_to_wait(*base.split("@", 1)) for base in bases.values()), default=0)
+    pairs = (base.split("@", 1) for base in bases.values())
+    left = max((app.minutes_to_wait(image, digest) for image, digest in pairs), default=0)
     if left and not by_hand:
         text = f"{name} waits {left} more minutes, because a base image is very fresh"
         app.log.write("build.waiting", text, image=name, minutes_left=left)
@@ -146,7 +151,7 @@ def _install(
             here = [c for c in mine if c.stack == stack]
             wanted = {c.name: new_id for c in here}
             app.deployers[server.name].deploy(stack, here, wanted)
-            limit, stable = app.settings.health_wait_s, app.settings.stable_s
+            limit, stable = policy.health_timeout_s(app.settings, here), app.settings.stable_s
             problem = problem or server.wait_until_well(stack, wanted, sick, limit, stable)
     except DockerError as exc:
         problem = str(exc)

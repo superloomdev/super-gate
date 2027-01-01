@@ -25,6 +25,7 @@ PARTS = (
     "available",
     "judged",
     "full",
+    "newest",
 )
 
 

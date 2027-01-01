@@ -10,6 +10,8 @@ from typing import Any
 from super_gate import builds_list, names
 from super_gate.app import App
 from super_gate.docker.server import Container
+from super_gate.moves import place
+from super_gate.policy import OFF, UPDATE
 
 # === Types ===
 
@@ -26,21 +28,16 @@ UNKNOWN = "not checked"
 def why_by_hand(app: App, container: Container) -> str:
     """Returns why Super Gate does not update a container, or an empty text."""
 
-    # The setting comes first, because it is the most exact word of a person
-    settings, image = app.settings, container.image
-    if names.matches(image, settings.notify_images):
-        return "you chose it in NOTIFY_IMAGES"
-    if names.matches(image, settings.exclude_images):
-        return "EXCLUDE_IMAGES takes it out"
-    if container.stack in settings.exclude_stacks:
-        return "EXCLUDE_STACKS takes it out"
-    if app.is_own(container):
-        return "Super Gate cannot replace itself"
-    if container.is_off:
-        return "a label switches updates off"
-    if container.is_notify_only:
-        return "a label asks for a message only"
-    if names.is_pinned(image):
+    # A rule of a person comes first, because it is the better explanation
+    rule = app.rule(container)
+    return rule.why if rule.mode != UPDATE else why_never(app, container)
+
+
+def why_never(app: App, container: Container) -> str:
+    """Returns why no rule could update a container, or an empty text."""
+
+    # Without a registry or a tag that moves, there is no new version
+    if names.is_pinned(container.image):
         return "its digest is fixed"
     if not container.digests and not _is_built_here(app, container):
         return "it was built on the server"
@@ -53,16 +50,7 @@ def is_checked(app: App, container: Container) -> bool:
     # An image from this server has no registry, and a fixed digest never moves
     if not container.digests or names.is_pinned(container.image):
         return False
-
-    # A person who wants a message gets it, also when a label switches updates off
-    settings = app.settings
-    if names.matches(container.image, settings.notify_images):
-        return True
-    return not (
-        container.is_off
-        or container.stack in settings.exclude_stacks
-        or names.matches(container.image, settings.exclude_images)
-    )
+    return app.rule(container).mode != OFF
 
 
 def rows(
@@ -108,7 +96,7 @@ def _state(app: App, server: str, container: Container, newest: str) -> str:
         return CURRENT
 
     # The gate has remembered its decision
-    key = f"{server}/{container.stack or container.name}/{names.normal(container.image)}"
+    key = place(server, container)
     if key in app.state.part("available"):
         return READY
     return KEPT_OUT if key in app.state.part("blocked") else FRESH

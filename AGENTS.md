@@ -35,7 +35,7 @@ for AI agents. MIT license.
 - **Never start a new version to look at it.** Read its content and its
   configuration only.
 - **Log everything, except secrets.** Each decision is one event with its input.
-  Never log a value of a variable, a token, a secret or `NOTIFY_URL`.
+  Never log a value of a variable, a token, a secret or `NOTIFICATION_URL`.
 - **An event name is a contract.** Add names. Do not rename or remove them.
 - **A false alarm is a bug.** Check a finding before you report it. A rule needs
   a reason that is true for everybody. All other rules belong to the operator.
@@ -73,6 +73,9 @@ Run the first three before each commit.
 | `src/super_gate/main.py` | command line, the loop of the service |
 | `src/super_gate/app.py` | builds all parts from the settings |
 | `src/super_gate/updates.py` | the gate, from the question to the verification |
+| `src/super_gate/policy.py` | which rule counts for an app. The order is in `SPEC.md` U17 |
+| `src/super_gate/renamed.py` | old names of settings |
+| `src/super_gate/inventory.py` | the list of all apps |
 | `src/super_gate/audit.py` | the daily scan of everything that runs |
 | `src/super_gate/builds.py` | images that the operator builds |
 | `src/super_gate/manual.py` | apps that a person updates by hand |

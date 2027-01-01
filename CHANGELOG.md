@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.0 (not released)
+
+- Better names for settings, with units in the values: `MIN_AGE=24h`,
+  `CHECK_SCHEDULE=0 */6 * * *`. The old names work until 1.0. The page Settings
+  has a table.
+- New labels: `super-gate.min-age`, `super-gate.group` and
+  `super-gate.health-timeout`.
+- New settings: `UPDATE_IMAGES`, `LABEL_ENABLE`, `REPORT_SCHEDULE`, and the
+  connection to Portainer without a file.
+- `super-gate report --apps` lists every app with its rule, its state, its
+  vulnerabilities and its last update. `--json` gives it to programs.
+- `MODE=notify` changes nothing on the server any more: no download, no container,
+  no build of your own images. It works behind a Docker proxy that allows reading
+  only.
+- All images of a group begin to wait at the same moment. Before, each one began
+  after the one before it was done.
+- `approve` takes the whole group, and can name several images.
+- A label that the maker put into an image counts only when it is stricter.
+- An empty package list of Grype is an error and is read again. Before, it was
+  kept.
+- `EXCLUDE_IMAGES` wins when an image is also in `NOTIFY_IMAGES`.
+
 ## 0.1.3 (2027-01-01)
 
 - Scans images that Docker keeps only in part. A new version gets its missing

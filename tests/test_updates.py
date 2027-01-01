@@ -53,7 +53,7 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(Updates(world.app).run("test")["installed"], 1)
 
     def test_should_keep_the_old_version_for_days_when_updated(self) -> None:
-        world = World(KEEP_OLD_DAYS="3")
+        world = World(KEEP_PREVIOUS="3d")
         old = world.docker.add_image("team/app", "a")
         world.docker.add_container("app", APP, old)
         world.publish(APP, "b")
@@ -132,11 +132,11 @@ class BlockTest(unittest.TestCase):
         old = world.docker.add_image("team/app", "a")
         world.docker.add_container("app", APP, old)
         world.publish(APP, "b", config={"Entrypoint": ["/new"]})
-        numbers = Updates(world.app, approved="team/app").run("test", "team/app")
+        numbers = Updates(world.app, approved=["team/app"]).run("test", ["team/app"])
         self.assertEqual(numbers["installed"], 1)
 
     def test_should_hold_the_group_when_one_image_is_blocked(self) -> None:
-        world = World(GROUPS="team/app+team/worker")
+        world = World(UPDATE_GROUPS="team/app+team/worker")
         for name, letter in (("app", "a"), ("worker", "b")):
             image_id = world.docker.add_image(f"team/{name}", letter)
             world.docker.add_container(name, f"team/{name}:latest", image_id, stack="team")
@@ -237,7 +237,7 @@ class ChoiceTest(unittest.TestCase):
             self.assertEqual(world.notifier.sent[0][0], "updates")
 
     def test_should_wait_when_the_version_is_younger_than_the_setting(self) -> None:
-        world = World(MIN_AGE_MINUTES="1440")
+        world = World(MIN_AGE="24h")
         self.assertEqual(self._one(world)["waiting"], 1)
         self.assertNotIn("POST /images/create", world.docker.calls)
         seen = world.app.state.part("first_seen")
@@ -303,7 +303,7 @@ class SpaceTest(unittest.TestCase):
 
     def _world(self, free_gb: int) -> World:
         # One app of 50 MB with a new version, and 1 GB that must stay free
-        world = World(MIN_FREE_GB="1")
+        world = World(MIN_FREE_SPACE="1GB")
         old = world.docker.add_image("team/app", "a")
         world.docker.add_container("app", APP, old)
         world.publish(APP, "b")

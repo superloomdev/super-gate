@@ -27,24 +27,35 @@ U5. The decision follows `docs/how-it-works.md`, part "What keeps a version
 out".
 U6. A blocked version is deleted from the server.
 U7. An installed version is verified: each container runs it, is healthy, and
-stays so for `STABLE_S` seconds.
+stays so for `STABLE_PERIOD`.
 U8. A version that failed is not tried again.
-U9. The old version stays for `KEEP_OLD_DAYS` days.
+U9. The old version stays for `KEEP_PREVIOUS`.
 U10. A container that cannot start is replaced by the old one at once. In every
 other case Super Gate does not go back by itself.
 U11. Images of one group are installed together or not at all.
 U12. One image that fails does not stop the others.
-U13. A new version waits for `MIN_AGE_MINUTES` before the decision. `0` means no
-wait. `approve` skips the wait.
+U13. A new version waits for `MIN_AGE` or its label before the decision. `0` means
+no wait. `approve` skips the wait. All images of a group begin to wait at the same
+moment.
 U14. An app that a person updates by hand is scanned, compared and told, never
 installed. The report lists all of them with the reason.
-U15. Without `MIN_FREE_GB` of free space after a download, nothing is downloaded.
+U15. Without `MIN_FREE_SPACE` of free space after a download, nothing is downloaded.
 When nobody knows the free space, the update goes on.
+
+U16. With `MODE=notify`, no call to a server changes anything. No label and no
+list can lift this.
+U17. The order of the rules is: `MODE=notify`, the lists of the settings with the
+stricter one first, the labels, the default.
+U18. A label switches no check off. A label of the image counts only when it makes
+the app stricter. A wrong label makes the app stricter.
+U19. `approve` takes the whole group. A new start program is accepted only for the
+images that the person named.
 
 ## 4. Audit
 
-A1. Every running image is scanned at the times of `AUDIT_TIMES`.
-A2. The audit downloads no image.
+A1. Every running image is scanned at the times of `AUDIT_SCHEDULE`.
+A2. The audit downloads no image. With `MODE=notify`, it may get layers that Docker
+does not give from the registry.
 A3. A vulnerability is told once for each image.
 
 ## 4a. Messages
@@ -52,6 +63,8 @@ A3. A vulnerability is told once for each image.
 M1. A check sends at most one message of each kind.
 M2. A failed update is told at once, with the way back.
 M3. A broken message service never stops an update.
+
+M4. The list of all apps says for each the rule, its reason and the state.
 
 ## 5. Log
 

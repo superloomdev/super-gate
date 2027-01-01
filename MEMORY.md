@@ -6,7 +6,7 @@ decision.
 
 ## Current state
 
-- Version 0.1.3 is tagged.
+- Version 0.2.0 is in work. Version 0.1.3 is tagged.
 - Tested with real servers: replacement of a container through the socket,
   deployment through Portainer, both image stores of Docker.
 
@@ -22,6 +22,11 @@ decision.
 - The first download of the databases took between 3 and 5 minutes on two servers.
 
 ## Log
+
+### 2027-01-02, sj00 (claude)
+
+- 0.2.0: one for each server (decision 0005), new names of settings, three labels,
+  a list of all apps, `MODE=notify` without any change on the server.
 
 ### 2027-01-01, sj00 (claude)
 

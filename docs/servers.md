@@ -1,9 +1,28 @@
 # Several servers
 
-This page is for whoever has more than one Docker server. One Super Gate can
-look after all of them.
+This page is for whoever has more than one Docker server. There are two ways.
 
-## With Portainer
+| | One Super Gate on each server | One Super Gate for all |
+|---|---|---|
+| When somebody takes over Super Gate | one server is lost | all servers are lost |
+| Keys | each knows its own server only | one place knows all keys |
+| Work of the scanners | on every server, more than 1 GB for the databases each | in one place |
+| Set up | the same file everywhere, with another `SERVER_NAME` | a list of servers |
+
+The first way is the better one. Use the second one when a server is too small
+for the scanners.
+
+## One on each server
+
+Use [examples/compose.yml](../examples/compose.yml), or with Portainer
+[examples/compose.portainer.yml](../examples/compose.portainer.yml). Change
+`SERVER_NAME`. Labels on the apps are the same on every server.
+
+Never let two Super Gates look after the same server.
+
+## One for all servers
+
+### With Portainer
 
 This is the best way when your stacks live in
 [Portainer](https://www.portainer.io). Super Gate deploys a stack again with its
@@ -26,7 +45,8 @@ own file, and the stack stays the truth. No Docker socket is mounted.
    ]
    ```
 
-4. Use the file [examples/compose.portainer.yml](../examples/compose.portainer.yml).
+4. Mount the file to `/config/servers.json` and give the token as a secret. Leave
+   out `PORTAINER_URL`.
 
 When your secrets come from variables (`environment:` in the part `secrets` of
 the file), take out `read_only: true`. Docker Compose cannot write them into a
@@ -35,7 +55,7 @@ read-only container.
 `verify_tls` can be `false` for a Portainer with a certificate that nobody
 signed. Do this only inside your own network.
 
-## With an address of Docker
+### With an address of Docker
 
 An entry can also name an address:
 

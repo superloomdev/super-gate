@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from super_gate import builds, names, registry, schedule
+from super_gate import builds, cron, names, registry, schedule
 from super_gate.main import main
 from super_gate.notify import Notifier, message
 from super_gate.settings import FORMATS, SettingsError, load
@@ -49,12 +49,17 @@ class SettingsTest(unittest.TestCase):
         settings = load({})
         self.assertEqual((settings.mode, settings.servers[0].name), ("update", "local"))
         self.assertEqual(settings.scanners, ("trivy", "grype", "osv"))
-        self.assertEqual(settings.min_age_minutes, 24 * 60)
+        self.assertEqual(settings.min_age_s, 24 * 3600)
 
     def test_should_name_the_setting_when_a_value_is_wrong(self) -> None:
         for name, value in (
             ("MODE", "yes"),
             ("CHECK_TIMES", "6"),
+            ("CHECK_SCHEDULE", "6 *"),
+            ("MIN_AGE", "24"),
+            ("MIN_FREE_SPACE", "5"),
+            ("HEALTH_TIMEOUT", "0s"),
+            ("LABEL_ENABLE", "maybe"),
             ("SCANNERS", "grype"),
             ("SCAN_TIMEOUT_S", "0"),
             ("GROUPS", "a"),
@@ -190,17 +195,17 @@ class StateTest(unittest.TestCase):
 class ScheduleTest(unittest.TestCase):
     """Times and the sign of life."""
 
-    def test_should_take_tomorrow_when_all_times_are_over(self) -> None:
-        self.assertEqual(schedule.next_time(NOW, ("06:00", "18:00")), NOW.replace(hour=18))
-        tomorrow = datetime.datetime(2027, 1, 1, 6, 0)
-        self.assertEqual(schedule.next_time(NOW, ("06:00",)), tomorrow)
+    def test_should_take_the_earliest_when_there_are_several_lines(self) -> None:
+        lines = (cron.parse("0 6 * * *"), cron.parse("30 18 * * *"))
+        self.assertEqual(schedule.next_time(NOW, lines), NOW.replace(hour=18, minute=30))
+        self.assertEqual(schedule.next_time(NOW, lines[:1]), datetime.datetime(2027, 1, 1, 6, 0))
         self.assertIsNone(schedule.next_time(NOW, ()))
 
     def test_should_run_a_job_once_when_its_time_comes(self) -> None:
         minutes = iter(range(0, 1000, 30))
         ran: list[int] = []
         schedule.forever(
-            [("job", ("13:00",), lambda: ran.append(1))],
+            [("job", (cron.parse("0 13 * * *"),), lambda: ran.append(1))],
             Path(tempfile.mkdtemp()) / "alive.json",
             sleep=lambda _s: None,
             now=lambda: NOW + datetime.timedelta(minutes=next(minutes)),
@@ -253,12 +258,19 @@ class BuildsTest(unittest.TestCase):
 
     def test_should_wait_when_the_base_is_fresh(self) -> None:
         folder = str(self.world.settings.builds_dir)
-        fresh = World(BUILDS_DIR=folder, MIN_AGE_MINUTES="60")
+        fresh = World(BUILDS_DIR=folder, MIN_AGE="1h")
         fresh.docker, fresh.app.servers = self.world.docker, self.world.app.servers
         fresh.registry["team/base:latest"] = "sha256:base"
         builds.run(fresh.app, "test")
         self.assertEqual(self.built, 0)
         self.assertEqual(len(fresh.events("build.waiting")), 1)
+
+    def test_should_build_nothing_when_the_server_only_tells(self) -> None:
+        quiet = World(BUILDS_DIR=str(self.world.settings.builds_dir), MODE="notify")
+        quiet.docker, quiet.app.servers = self.world.docker, self.world.app.servers
+        quiet.registry["team/base:latest"] = "sha256:base"
+        builds.run(quiet.app, "test")
+        self.assertEqual(self.built, 0)
 
     def test_should_keep_the_old_image_when_the_new_build_is_worse(self) -> None:
         self.world.flaws = {"sha256:" + "b" * 64: [flaw()]}

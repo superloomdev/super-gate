@@ -1,4 +1,4 @@
-# Several servers through Portainer. No Docker socket, and no rights on this machine.
+# One server with Portainer. No Docker socket, and no rights on this machine.
 services:
   super-gate:
     image: ghcr.io/superloomdev/super-gate:latest
@@ -7,12 +7,16 @@ services:
     user: "1000:1000"
     environment:
       - TZ=Europe/Berlin
+      - SERVER_NAME=home
       - MODE=notify # Tells you about updates. Change it to update when you trust it
+      - PORTAINER_URL=https://portainer:9443
+      - PORTAINER_ENDPOINT_ID=2 # Stands in the address of Portainer, after #!/
+      - PORTAINER_TLS_VERIFY=false # Only inside your own network
+      - PORTAINER_TOKEN_FILE=/run/secrets/portainer_token
     secrets:
-      - portainer_home
+      - portainer_token
     volumes:
       - ./data:/data # Must belong to the user above
-      - ./servers.json:/config/servers.json:ro
     read_only: true
     cap_drop:
       - ALL
@@ -20,5 +24,5 @@ services:
       - no-new-privileges:true
 
 secrets:
-  portainer_home:
-    file: ./portainer_home.txt
+  portainer_token:
+    file: ./portainer_token.txt

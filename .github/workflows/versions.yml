@@ -1,8 +1,12 @@
-# Once a month: is everything that builds this project still the newest? GitHub sends a mail when not
+# Is everything that builds this project still the newest? Once a month, and after each change of
+# the check itself, so that a fault is found before a release. GitHub sends a mail when not
 name: versions
 on:
   schedule:
     - cron: "17 5 1 * *"
+  push:
+    branches: [main]
+    paths: [scripts/update-versions.py, .github/workflows/**, Dockerfile, pyproject.toml, uv.lock]
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,5 +21,3 @@ jobs:
         with:
           python-version: "3.15"
       - run: uv run --locked python scripts/update-versions.py --check
-        env:
-          GITHUB_TOKEN: ${{ github.token }}

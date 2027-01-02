@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import datetime
 import importlib.util
-import json
 import re
 import sys
 import unittest
@@ -37,6 +36,7 @@ class FakeWeb:
 
     def __init__(self, version: str = "99.1.0", days: int = 30, sums: str = "c" * 64) -> None:
         self.version, self.days, self.sums = version, days, sums
+        self.both = (version, "0.0.1")
 
     def __call__(self, url: str) -> str:
         if url.endswith("/python"):
@@ -45,20 +45,22 @@ class FakeWeb:
             return "Tags: 20990101, edge\nTags: 99.1.3, 99.1, 99, latest\n"
         if url.endswith("README.md"):
             return "| x64 | `ubuntu-latest` or `ubuntu-99.04` |"
-        if "/commits/" in url:
-            return json.dumps({"sha": SHA})
-        if "/releases?" in url:
-            return json.dumps([self._row(self.version, self.days), self._row("0.0.1", 90)])
+        if "/info/refs?" in url:
+            pairs = ("e" * 40, ""), (SHA, "^{}")
+            return "".join(f"{c} refs/tags/v{v}{end}\n" for v in self.both for c, end in pairs)
+        if url.endswith("/releases.atom"):
+            rows = ((self.version, self.days), ("99", 90), ("99.2.0-rc1", 90), ("0.0.1", 90))
+            return "".join(self._row(*row) for row in rows)
         return self._sums()
 
-    def _row(self, version: str, days: int) -> dict[str, Any]:
+    def _row(self, version: str, days: int) -> str:
         moment = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=days)
-        row = {"tag_name": f"v{version}", "published_at": moment.isoformat()}
-        return {**row, "draft": False, "prerelease": False}
+        link = f'<link href="https://github.com/a/b/releases/tag/v{version}"/>'
+        return f"<entry><updated>{moment:%Y-%m-%dT%H:%M:%SZ}</updated>{link}</entry>"
 
     def _sums(self) -> str:
         files = [name for _, _, _, rows in versions.SCANNERS for name in rows.values()]
-        both = [name.format(v=version) for name in files for version in (self.version, "0.0.1")]
+        both = [name.format(v=version) for name in files for version in self.both]
         return "\n".join(f"{self.sums}  {name}" for name in both)
 
 
@@ -98,6 +100,11 @@ class VersionsTest(unittest.TestCase):
     def test_should_stop_when_a_place_is_gone(self) -> None:
         with self.assertRaisesRegex(SystemExit, "no place"):
             versions.Project(ROOT).swap("Dockerfile", r"^FROM nothing:(.*)$", "1")
+
+    def test_should_take_the_commit_of_a_tag_without_a_signature_too(self) -> None:
+        text = f"003e{'1' * 40} refs/tags/v1.0\n003e{SHA} refs/tags/v1.0.1\n"
+        self.assertEqual(versions._commit(lambda _url: text, "a/b", "v1.0.1"), SHA)
+        self.assertEqual(versions._commit(lambda _url: text, "a/b", "v1.0"), "1" * 40)
 
     def test_should_put_ten_after_nine(self) -> None:
         self.assertEqual(max(("1.9.0", "1.10.0"), key=versions._number), "1.10.0")

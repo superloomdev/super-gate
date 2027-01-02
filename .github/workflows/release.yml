@@ -20,8 +20,6 @@ jobs:
           python-version: "3.15"
       - name: Nothing old goes into a release
         run: uv run --locked python scripts/update-versions.py --check
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
       - run: bash scripts/lint.sh
       - run: bash scripts/test.sh
       - name: The tag must be the version of the code

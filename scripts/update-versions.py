@@ -17,8 +17,6 @@ found in its first days. A younger one is shown, and it comes next time.
 from __future__ import annotations
 
 import datetime
-import json
-import os
 import re
 import shutil
 import subprocess
@@ -37,7 +35,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 TRIES, LIMIT_S = 4, 20
 OLD_ENOUGH = datetime.timedelta(days=7)
-API = "https://api.github.com/repos"
+GITHUB = "https://github.com"
 OFFICIAL = "https://raw.githubusercontent.com/docker-library/official-images/master/library"
 MACHINES = "https://raw.githubusercontent.com/actions/runner-images/main/README.md"
 WORKFLOWS = ".github/workflows"
@@ -175,21 +173,15 @@ def look(project: Project, web: Callable[[str], str]) -> list[Row]:
 
 
 def get(url: str) -> str:
-    """Returns the text of an address. A token of GitHub allows more questions."""
-
-    # GitHub answers 60 questions in an hour without a token, and the token goes to GitHub only
-    request = urllib.request.Request(url, headers={"User-Agent": "super-gate"})
-    token = os.environ.get("GITHUB_TOKEN", "")
-    if token and url.startswith(API):
-        request.add_header("Authorization", f"Bearer {token}")
+    """Returns the text of an address. Every one is public and needs no login."""
 
     # A connection can hang for a moment. A refusal is an answer, so it is not asked again
     for attempt in range(TRIES):
         try:
-            with urllib.request.urlopen(request, timeout=LIMIT_S) as answer:
+            with urllib.request.urlopen(url, timeout=LIMIT_S) as answer:
                 return str(answer.read().decode())
         except urllib.error.HTTPError as exc:
-            raise SystemExit(f"{url}: {exc}{_until(exc)}") from exc
+            raise SystemExit(f"{url}: {exc}") from exc
         except OSError as exc:
             problem = exc
             time.sleep(attempt)
@@ -224,7 +216,7 @@ def _scanner(
 ) -> Row:
     # The checksums come from the release page of each maker
     version, younger = _release(web, repo)
-    base = f"https://github.com/{repo}/releases/download/v{version}"
+    base = f"{GITHUB}/{repo}/releases/download/v{version}"
     lines = web(f"{base}/{sums.format(v=version)}").splitlines()
     found = {line.split()[1]: line.split()[0] for line in lines if line.strip()}
     now = project.swap("Dockerfile", rf"^ARG {name}_VERSION=(.*)$", version)
@@ -266,7 +258,7 @@ def _actions(project: Project, web: Callable[[str], str]) -> list[Row]:
     rows = []
     for name in sorted(names):
         version, younger = _release(web, name)
-        commit = json.loads(web(f"{API}/{name}/commits/v{version}"))["sha"]
+        commit = _commit(web, name, f"v{version}")
         pattern = rf"uses: {re.escape(name)}@(\S+ # \S+)$"
         files = [file for file in project.workflows() if f"{name}@" in project.text(file)]
         now = {project.swap(file, pattern, f"{commit} # v{version}") for file in files}
@@ -306,29 +298,33 @@ def _test_images(project: Project, web: Callable[[str], str]) -> list[Row]:
     ]
 
 
-def _until(exc: urllib.error.HTTPError) -> str:
-    # Without a token, GitHub answers 60 questions in an hour. One run needs about 10
-    if exc.headers.get("X-RateLimit-Remaining") != "0":
-        return ""
-    end = datetime.datetime.fromtimestamp(int(exc.headers.get("X-RateLimit-Reset") or 0))
-    return f". Try again after {end:%H:%M}, or set GITHUB_TOKEN"
-
-
 def _release(web: Callable[[str], str], repo: str) -> tuple[str, str]:
-    # The highest finished release that is old enough, and a higher one that is not
+    # The highest finished release that is old enough, and a higher one that is not. The page for
+    # news readers needs no login and has no limit. Some makers refuse a login of GitHub Actions
     now = datetime.datetime.now(datetime.UTC)
     old, young = [], []
-    for row in json.loads(web(f"{API}/{repo}/releases?per_page=12")):
-        version = str(row["tag_name"]).removeprefix("v")
-        if row["draft"] or row["prerelease"] or not re.fullmatch(r"\d+(\.\d+)*", version):
+    for entry in web(f"{GITHUB}/{repo}/releases.atom").split("<entry>")[1:]:
+        tag = re.search(r'/releases/tag/v?(\d+(?:\.\d+)+)"', entry)
+        moment = re.search(r"<updated>(.+?)</updated>", entry)
+        if not tag or not moment:
             continue
-        age = now - datetime.datetime.fromisoformat(row["published_at"])
-        (old if age >= OLD_ENOUGH else young).append(version)
+        age = now - datetime.datetime.fromisoformat(moment[1])
+        (old if age >= OLD_ENOUGH else young).append(tag[1])
     if not old:
         raise SystemExit(f"No release of {repo} is old enough")
     best = max(old, key=_number)
     higher = [version for version in young if _number(version) > _number(best)]
     return best, max(higher, key=_number, default="")
+
+
+def _commit(web: Callable[[str], str], repo: str, tag: str) -> str:
+    # The list that Git reads first. The line with ^{} is the commit behind a signed tag
+    text = web(f"{GITHUB}/{repo}/info/refs?service=git-upload-pack")
+    for end in (r"\^\{\}", ""):
+        found = re.search(rf"([0-9a-f]{{40}}) refs/tags/{re.escape(tag)}{end}$", text, re.MULTILINE)
+        if found:
+            return found[1]
+    raise SystemExit(f"{repo} has no tag {tag}")
 
 
 def _number(version: str) -> tuple[int, ...]:

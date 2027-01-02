@@ -100,8 +100,10 @@ Nobody installs a security tool that is old itself. So every build begins with t
    `src/super_gate/__init__.py`, run `uv lock`, and write `CHANGELOG.md`.
 2. Commit, then run `bash scripts/before-release.sh`. It says what to do next.
 3. Run the real tests that it names, on a server that may be used for it.
-4. Set the tag. The owner pushes `main` and the tag.
-5. Look at the result on GitHub, and scan the published image with itself.
+4. The owner pushes `main`. Wait until all workflows are green.
+5. Set the tag. The owner pushes it. A tag that is public is never moved: after a mistake,
+   raise the version.
+6. Look at the result on GitHub, and scan the published image with itself.
 
 ## Where things live
 

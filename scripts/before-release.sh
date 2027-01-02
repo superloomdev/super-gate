@@ -31,5 +31,5 @@ cat <<TEXT
    python3 scripts/test-docker.py super-gate:$version
    python3 scripts/test-docker.py super-gate:$version --older-store
    python3 scripts/test-accuracy.py super-gate:$version postgres:18 redis:7-alpine
-When all pass: git tag v$version
+When all pass: push main, wait until GitHub is green, then set and push the tag v$version
 TEXT

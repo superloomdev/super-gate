@@ -1,6 +1,14 @@
 # Changelog
 
+## 0.2.1 (2027-01-02)
+
+- The first image of 0.2. It has everything from 0.2.0.
+- The check for the newest versions works on GitHub. It needs no login any more.
+
 ## 0.2.0 (2027-01-02)
+
+Not published as an image. Use 0.2.1.
+
 
 - Better names for settings, with units in the values: `MIN_AGE=24h`,
   `CHECK_SCHEDULE=0 */6 * * *`. The old names work until 1.0. The page Settings

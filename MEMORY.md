@@ -6,7 +6,9 @@ decision.
 
 ## Current state
 
-- Version 0.2.0 is not released yet.
+- Version 0.2.1 is the first image of 0.2. The tag v0.2.0 is public, but its release
+  stopped: Aqua Security refuses the login of GitHub Actions. So no check uses the API of
+  GitHub any more.
 - Tested with real servers: replacement of a container through the socket,
   deployment through Portainer, both image stores of Docker.
 

@@ -16,6 +16,7 @@ from typing import Any
 from unittest import mock
 
 from super_gate import builds, cron, names, registry, schedule
+from super_gate.docker.client import DockerError
 from super_gate.main import main
 from super_gate.notify import Notifier, message
 from super_gate.settings import FORMATS, SettingsError, load
@@ -238,7 +239,7 @@ class BuildsTest(unittest.TestCase):
         self.old = self.world.docker.add_image("mine/app", "a")
         self.world.docker.images[self.old]["RepoDigests"] = []
         self.world.docker.add_container("app", "mine/app:latest", self.old)
-        self.world.registry["team/base:latest"] = "sha256:base"
+        self.base, self.base_id = "sha256:" + "E" * 64, self.world.publish("team/base:latest", "e")
         self.world.docker._build = self._build  # type: ignore[attr-defined]
         self.built = 0
 
@@ -246,16 +247,39 @@ class BuildsTest(unittest.TestCase):
         if parts != ["prune"]:
             self.built += 1
             self.args = json.loads(options["buildargs"])
+            self.seen = list(self.world.docker.calls)
             new = self.world.docker.add_image("mine/app", "b")
             self.world.docker.tags["mine/app:new"] = new
         return b""
 
     def test_should_build_and_install_when_the_base_is_newer(self) -> None:
         builds.run(self.world.app, "test")
-        self.assertEqual(self.args, {"BASE": "team/base@sha256:base"})
+        self.assertEqual(self.args, {"BASE": f"team/base@{self.base}"})
         self.assertNotEqual(self.world.docker.running("app")["Image"], self.old)
         builds.run(self.world.app, "test")
         self.assertEqual(self.built, 1)
+
+    def test_should_fetch_the_base_first_and_delete_it_after(self) -> None:
+        # Older versions of Docker cannot fetch it during the build
+        server = self.world.app.servers["local"]
+        known = server.image
+        first = [True]
+
+        def image(ref: str) -> dict[str, Any]:
+            if first and ref.startswith("team/base@"):
+                first.clear()
+                raise DockerError("no such image", 404)
+            return known(ref)
+
+        with mock.patch.object(server, "image", image):
+            builds.run(self.world.app, "test")
+        self.assertIn("POST /images/create", self.seen)
+        self.assertNotIn(self.base_id, self.world.docker.images)
+
+    def test_should_keep_the_base_when_it_was_there_before(self) -> None:
+        builds.run(self.world.app, "test")
+        self.assertNotIn("POST /images/create", self.seen)
+        self.assertIn(self.base_id, self.world.docker.images)
 
     def test_should_never_take_its_image_from_a_registry(self) -> None:
         self.world.docker.images[self.old]["RepoDigests"] = ["mine/app@sha256:1"]

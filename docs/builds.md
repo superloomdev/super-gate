@@ -35,6 +35,10 @@ every other update.
 `host` is the name of the server. `args` names each argument of the Dockerfile
 with its tag. Super Gate fills in the exact digest.
 
+Give every image after `FROM` an argument, also those that only build something.
+Super Gate then fetches all of them before the build. Docker before version 28
+cannot do it during the build, and says `no active sessions`.
+
 ## Steps before and after
 
 A list `before` or `after` runs commands around the update:

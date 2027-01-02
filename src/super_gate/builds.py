@@ -192,9 +192,16 @@ def _build(server: Server, name: str, folder: Path, bases: dict[str, str]) -> st
     query = urlencode(
         {"t": f"{name}:new", "version": "2", "nocache": "1", "buildargs": json.dumps(bases)}
     )
-    answer = server.api.call(
-        "POST", f"/build?{query}", archive.getvalue(), timeout_s=2400, kind="application/x-tar"
-    )
+
+    # Before version 28, Docker cannot fetch a base image during a build that comes over its API
+    fetched = [_fetch(server, base) for base in bases.values()]
+    try:
+        answer = server.api.call(
+            "POST", f"/build?{query}", archive.getvalue(), timeout_s=2400, kind="application/x-tar"
+        )
+    finally:
+        for image_id in filter(None, fetched):
+            server.remove_image(image_id, force=True)
     errors = [row for row in answer.decode("utf-8", "replace").splitlines() if '"error"' in row]
     if errors:
         raise DockerError(f"the build failed: {errors[-1][:400]}")
@@ -203,6 +210,15 @@ def _build(server: Server, name: str, folder: Path, bases: dict[str, str]) -> st
     image_id = str(server.image(f"{name}:new")["Id"])
     server.api.call("POST", "/build/prune?all=1", timeout_s=300)
     return image_id
+
+
+def _fetch(server: Server, base: str) -> str:
+    # Returns the id of what was not there before, so that it can go away after the build
+    try:
+        server.image(base)
+    except DockerError:
+        return server.download(*base.split("@", 1))
+    return ""
 
 
 def _run_offline(server: Server, step: dict[str, Any]) -> None:

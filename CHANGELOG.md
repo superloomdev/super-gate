@@ -22,6 +22,8 @@
   kept.
 - An image that was built on the server is never looked up in a registry. Before,
   the newer image store of Docker made it look like a downloaded one.
+- Your own images can be built with Docker before version 28, also when the base
+  image is not on the server.
 - `EXCLUDE_IMAGES` wins when an image is also in `NOTIFY_IMAGES`.
 
 ## 0.1.3 (2027-01-01)

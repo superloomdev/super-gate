@@ -1,4 +1,4 @@
-# New versions of the actions that build and check this project
+# New versions of the actions, of the Python image and of the tools that check this project
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -9,4 +9,22 @@ updates:
       default-days: 7
     groups:
       actions:
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      image:
+        patterns: ["*"]
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      tools:
         patterns: ["*"]

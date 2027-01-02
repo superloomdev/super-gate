@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from super_gate import builds_list, names
+from super_gate import names
 from super_gate.app import App
 from super_gate.docker.server import Container
 from super_gate.moves import place
@@ -30,16 +30,16 @@ def why_by_hand(app: App, container: Container) -> str:
 
     # A rule of a person comes first, because it is the better explanation
     rule = app.rule(container)
-    return rule.why if rule.mode != UPDATE else why_never(app, container)
+    return rule.why if rule.mode != UPDATE else why_never(container)
 
 
-def why_never(app: App, container: Container) -> str:
+def why_never(container: Container) -> str:
     """Returns why no rule could update a container, or an empty text."""
 
     # Without a registry or a tag that moves, there is no new version
     if names.is_pinned(container.image):
         return "its digest is fixed"
-    if not container.digests and not _is_built_here(app, container):
+    if not container.digests:
         return "it was built on the server"
     return ""
 
@@ -49,8 +49,6 @@ def is_checked(app: App, container: Container) -> bool:
 
     # An image from this server has no registry, and a fixed digest never moves
     if not container.digests or names.is_pinned(container.image):
-        return False
-    if _is_built_here(app, container):
         return False
     return app.rule(container).mode != OFF
 
@@ -83,11 +81,6 @@ def rows(
 
 
 # === Private Helpers ===
-
-
-def _is_built_here(app: App, container: Container) -> bool:
-    # Images in builds.json are updated by building them again
-    return names.repository(container.image) in builds_list.load(app.settings.builds_dir)
 
 
 def _state(app: App, server: str, container: Container, newest: str) -> str:

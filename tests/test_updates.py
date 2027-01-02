@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import time
 import unittest
+from pathlib import Path
+from unittest import mock
 
-from super_gate import report
+from super_gate import audit, report
+from super_gate.runner import ToolError
+from super_gate.scan.findings import ToolAnswer
 from super_gate.updates import Updates
 from tests.support import World, flaw
 
@@ -364,6 +368,77 @@ class MessageTest(unittest.TestCase):
         Updates(world.app).run("test")
         self.assertEqual([row[1] for row in world.notifier.sent], ["2 apps updated"])
         self.assertIn("• team/one:latest on local\n• team/two:latest", world.notifier.sent[0][2])
+
+
+class IncompleteTest(unittest.TestCase):
+    """No answer is not a good answer."""
+
+    def setUp(self) -> None:
+        self.world = World()
+        self.old = self.world.docker.add_image("team/app", "a")
+        self.world.docker.add_container("app", "team/app:latest", self.old)
+        self.new = self.world.publish("team/app:latest", "b")
+        self.silent: set[str] = {self.old, self.new}
+        self.asked = 0
+        self.world.app.scanner._tools = {"trivy": self.world._scan, "grype": self._second}
+        self.enterContext(mock.patch("super_gate.scan.scanner.AGAIN_AFTER_S", 0))
+
+    def _second(self, folder: Path, _limit_s: int) -> tuple[ToolAnswer, str]:
+        self.asked += 1
+        if f"sha256:{folder.name}" in self.silent:
+            raise ToolError("the service is away")
+        return ToolAnswer("grype"), "{}"
+
+    def _image(self) -> str:
+        return str(self.world.docker.running("app")["Image"])
+
+    def test_should_install_nothing_while_a_scanner_is_silent(self) -> None:
+        for silent in ({self.old, self.new}, {self.new}, {self.old}):
+            with self.subTest(silent=len(silent)):
+                self.silent = silent
+                numbers = Updates(self.world.app).run("test")
+                self.assertEqual((numbers["installed"], numbers["errors"]), (0, 1))
+                self.assertEqual(self._image(), self.old)
+        self.assertEqual(len(self.world.events("update.blocked")), 0)
+        self.assertIn("away", self.world.events("scan.incomplete")[0]["data"]["problem"])
+
+    def test_should_install_when_the_scanner_is_back(self) -> None:
+        Updates(self.world.app).run("test")
+        self.silent = set()
+        self.assertEqual(Updates(self.world.app).run("test")["installed"], 1)
+        self.assertEqual(self._image(), self.new)
+
+    def test_should_ask_once_more_before_it_gives_up(self) -> None:
+        self.world.app.contents.read(self.world.app.servers["local"], "a", self.old, True)
+        self.world.app.scanner.scan("a", self.old)
+        self.assertEqual(self.asked, 2)
+
+    def test_should_download_a_database_once_more_and_then_say_why(self) -> None:
+        calls: list[int] = []
+
+        def broken(limit_s: int) -> None:
+            calls.append(limit_s)
+            if len(calls) != 2:
+                raise ToolError("the connection broke off")
+
+        self.world.app.scanner._databases = {"grype": broken}
+        self.assertEqual(self.world.app.scanner.refresh(), [])
+        self.assertTrue(self.world.app.scanner.is_fresh)
+        self.world.app.scanner._refreshed = 0
+        self.assertEqual(self.world.app.scanner.refresh(), ["the connection broke off"])
+        self.assertFalse(self.world.app.scanner.is_fresh)
+
+    def test_should_not_tell_a_flaw_again_when_a_scanner_was_silent_for_a_day(self) -> None:
+        self.silent = set()
+        found = ToolAnswer("grype", findings=[flaw(source="grype")])
+        good = {**self.world.app.scanner._tools, "grype": lambda *_: (found, "{}")}
+        bad = self.world.app.scanner._tools | {"grype": self._second}
+        self.world.app.scanner._tools = good
+        self.assertEqual(audit.run(self.world.app, "test")["new"], 1)
+        self.silent, self.world.app.scanner._tools = {self.old}, bad
+        self.assertEqual(audit.run(self.world.app, "test")["errors"], 1)
+        self.world.app.scanner._tools = good
+        self.assertEqual(audit.run(self.world.app, "test")["new"], 0)
 
 
 if __name__ == "__main__":

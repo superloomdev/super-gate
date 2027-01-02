@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping
+from typing import Any
 
 # === Types ===
 
@@ -33,6 +34,19 @@ def update(env: Mapping[str, str]) -> tuple[dict[str, str], dict[str, str]]:
             raise ValueError(f"{old} {exc}") from exc
         used[new] = old
     return found, used
+
+
+def server(row: dict[str, Any]) -> dict[str, Any]:
+    """Returns one entry of servers.json in the form of today."""
+
+    # The name of the field said which provider it was
+    found = dict(row)
+    for old, provider in (("docker_host", "docker"), ("portainer_url", "portainer")):
+        if old in found:
+            found |= {"provider": provider, "address": found.pop(old)}
+    if "token_file" in found:
+        found["key_file"] = found.pop("token_file")
+    return found
 
 
 # === Private Helpers ===
@@ -68,6 +82,7 @@ def _times(text: str) -> str:
 
 
 RENAMED: dict[str, tuple[str, Callable[[str], str]]] = {
+    "DOCKER_HOST": ("PROVIDER_ADDRESS", _same),
     "CHECK_TIMES": ("CHECK_SCHEDULE", _times),
     "AUDIT_TIMES": ("AUDIT_SCHEDULE", _times),
     "CHECK_ON_START": ("RUN_ON_START", _same),

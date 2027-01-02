@@ -6,13 +6,16 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 # === Types ===
 
 # The form of a number that most people and tools know stands first
 NUMBER_KINDS = ("MAL-", "CVE-", "GHSA-")
+
+# Why a finding does not count. The first is a fact, the second is the decision of a person
+FALSE_ALARM, ACCEPTED = "false alarm", "accepted"
 
 
 @dataclass(frozen=True)
@@ -30,6 +33,7 @@ class Finding:
     exploited: bool = False
     malicious: bool = False
     aliases: tuple[str, ...] = ()
+    ratings: dict[str, str] = field(default_factory=dict)
 
     @property
     def counts(self) -> bool:
@@ -42,6 +46,23 @@ class Finding:
             or (self.severity == "critical" and bool(self.fixed_in))
         )
 
+    @property
+    def is_disputed(self) -> bool:
+        """Says whether only another scanner calls it critical. It is shown and does not count."""
+
+        # The severity of this finding is the one that decides
+        others = "critical" in self.ratings.values() and self.severity != "critical"
+        return others and bool(self.fixed_in) and not self.counts
+
+
+@dataclass(frozen=True)
+class SetAside:
+    """A finding that does not count, and why."""
+
+    finding: Finding
+    kind: str
+    why: str
+
 
 @dataclass
 class ToolAnswer:
@@ -49,6 +70,7 @@ class ToolAnswer:
 
     tool: str
     findings: list[Finding] = field(default_factory=list)
+    absent: list[Finding] = field(default_factory=list)
     seconds: float = 0.0
     error: str = ""
     end_of_life: bool = False
@@ -64,11 +86,18 @@ class Report:
     system: str
     end_of_life: bool
     findings: list[Finding]
-    ignored: list[tuple[Finding, str]]
+    set_aside: list[SetAside]
     secrets: list[str]
     ignored_secrets: list[tuple[str, str]]
     tools: dict[str, dict[str, Any]]
     seconds: float = 0.0
+
+    @property
+    def unanswered(self) -> list[str]:
+        """Returns the problems of the scanners that gave no answer. Empty means complete."""
+
+        # A report without one scanner can look cleaner than the image is
+        return [str(row["error"]) for _, row in sorted(self.tools.items()) if row.get("error")]
 
     def ids(self, kind: str) -> list[str]:
         """Returns the numbers of the flaws of one kind, such as critical."""
@@ -80,8 +109,17 @@ class Report:
             "critical": lambda f: f.severity == "critical" and bool(f.fixed_in),
             "unfixed": lambda f: f.severity == "critical" and not f.fixed_in,
             "high": lambda f: f.severity == "high",
+            "disputed": lambda f: f.is_disputed,
         }
         return sorted({f.id for f in self.findings if tests[kind](f)})
+
+    def put_aside(self, kind: str) -> list[str]:
+        """Returns the numbers that would count without a fact or a decision against them."""
+
+        # Nobody looks for a false alarm that would not count anyway
+        return sorted(
+            {row.finding.id for row in self.set_aside if row.kind == kind and row.finding.counts}
+        )
 
     def counts(self) -> dict[str, int]:
         """Returns the numbers that decide about an update."""
@@ -95,7 +133,9 @@ class Report:
             "critical_without_fix": len(set(self.ids("unfixed")) - fixed),
             "high": len(self.ids("high")),
             "secrets": len(self.secrets),
-            "ignored": len({f.id for f, _ in self.ignored}),
+            "disputed": len(set(self.ids("disputed")) - fixed - set(self.ids("exploited"))),
+            "accepted": len(self.put_aside(ACCEPTED)),
+            "false_alarms": len(self.put_aside(FALSE_ALARM)),
         }
 
     def flagged(self) -> list[str]:
@@ -120,19 +160,22 @@ class Report:
     def as_dict(self) -> dict[str, Any]:
         """Returns everything as plain data for the report file."""
 
-        # The reasons why something was ignored stay visible
+        # The reasons why something does not count stay visible
         return {
             "image": self.image,
             "image_id": self.image_id,
             "system": self.system,
             "end_of_life": self.end_of_life,
+            "complete": not self.unanswered,
             "counts": self.counts(),
             "flagged": self.flagged(),
             "tools": self.tools,
             "seconds": self.seconds,
             "secrets": self.secrets,
             "findings": [asdict(finding) for finding in self.findings],
-            "ignored": [{**asdict(finding), "why": why} for finding, why in self.ignored],
+            "set_aside": [
+                {**asdict(row.finding), "kind": row.kind, "why": row.why} for row in self.set_aside
+            ],
             "ignored_secrets": [{"secret": s, "why": why} for s, why in self.ignored_secrets],
         }
 
@@ -150,28 +193,3 @@ def best_number(numbers: Iterable[str]) -> str:
             if number.startswith(kind):
                 return number
     return ordered[0] if ordered else "unknown"
-
-
-def one_number_each(findings: list[Finding]) -> list[Finding]:
-    """Gives a flaw the same number in every finding.
-
-    One flaw can have a CVE number, a GHSA number and a number of its
-    language. Without this step it would count three times.
-    """
-
-    # Join all numbers that some scanner calls the same
-    group: dict[str, set[str]] = {}
-    for finding in findings:
-        joined = {finding.id, *finding.aliases}
-        for number in tuple(joined):
-            joined |= group.get(number, set())
-        for number in joined:
-            group[number] = joined
-
-    # Two flaws of one advisory can have two CVE numbers. Then each keeps its own
-    result = []
-    for finding in findings:
-        known = {n for n in group[finding.id] if n.startswith("CVE-")}
-        own = finding.id if finding.id.startswith(("CVE-", "MAL-")) and len(known) > 1 else ""
-        result.append(replace(finding, id=own or best_number(group[finding.id])))
-    return result

@@ -24,19 +24,30 @@ label. All of them are optional.
 Several lines of cron have a semicolon between them: `0 6 * * *; 30 18 * * *`.
 `@hourly`, `@daily`, `@weekly` and `@monthly` work too.
 
-## The connection
+## The provider
 
-Without any setting, Super Gate uses the Docker socket of its machine.
+`PROVIDER` says how Super Gate reaches your server and starts a new version.
+Choose the way in which you start your apps.
 
 | Setting | Default | What it does |
 |---|---|---|
+| `PROVIDER` | `docker` | `docker`: for `docker run` and Docker Compose. `portainer`: for stacks in Portainer |
+| `PROVIDER_ADDRESS` | `unix:///var/run/docker.sock` | the address of Docker. For Portainer, its web address |
+| `PROVIDER_KEY` | empty | the access token of Portainer. `PROVIDER_KEY_FILE` reads it from a file, which is the better way |
+| `PROVIDER_ENDPOINT_ID` | empty | the number of the environment in Portainer. It stands in the address of its page, after `#!/` |
+| `PROVIDER_TLS_VERIFY` | `true` | `false` accepts a certificate that nobody signed. Only inside your own network |
 | `SERVER_NAME` | `local` | the name of the server in the log, in messages and in reports |
-| `DOCKER_HOST` | `unix:///var/run/docker.sock` | the address of Docker |
-| `PORTAINER_URL` | empty | the address of Portainer. Super Gate then works through it, and needs no Docker socket |
-| `PORTAINER_TOKEN` | empty | the access token. `PORTAINER_TOKEN_FILE` reads it from a file, which is the better way |
-| `PORTAINER_ENDPOINT_ID` | empty | the number of the environment. It stands in the address of Portainer, after `#!/` |
-| `PORTAINER_TLS_VERIFY` | `true` | `false` accepts a certificate that nobody signed. Only inside your own network |
 | `SERVERS_FILE` | `/config/servers.json` | a list of several servers, see [Several servers](servers.md) |
+
+| | `docker` | `portainer` |
+|---|---|---|
+| Needs | the Docker socket, or the address of a Docker proxy | address, key and environment |
+| How a new version starts | the container is replaced by one with the same options | Portainer deploys the stack again with its own file and variables |
+| Your files | stay as they are. `docker compose up` has nothing to do after an update | the file and the variables of the stack stay as they are |
+| A container without a stack | the same | is replaced like with `docker` |
+
+With a setting that is missing, or that belongs to the other provider, Super Gate
+does not start, and says what to change.
 
 ## Which apps
 
@@ -132,8 +143,9 @@ itself.
 
 An image that was built on the server has no registry, so nobody can say whether
 a new version exists. Super Gate never asks a registry for it, because a stranger
-could publish an image under the same name. It is scanned and listed. [Your own images](builds.md)
-shows how to update such images automatically.
+could publish an image under the same name. It is scanned and listed. Super Gate
+never builds an image. You see what is in it, and decide whether to build it
+again or to use one from its maker.
 
 ## Scans and updates
 
@@ -153,8 +165,7 @@ shows how to update such images automatically.
 | Setting | Default | What it does |
 |---|---|---|
 | `DATA_DIR` | `/data` | everything that Super Gate writes |
-| `RULES_FILE` | `/config/rules.json` | your own rules, see [False alarms](rules.md) |
-| `BUILDS_DIR` | `/builds` | the folder with `builds.json`, see [Your own images](builds.md) |
+| `RULES_FILE` | `/config/rules.json` | your own rules, see [False alarms and accepted risks](rules.md) |
 | `LOG_FORMAT` | `text` | the output of the container: `text` or `json`. The log file is always JSON |
 | `LOG_RETENTION` | `180d` | how long log files stay |
 
@@ -202,6 +213,7 @@ Version 0.2 gave some settings a better name. The old names work until version
 
 | Old | New |
 |---|---|
+| `DOCKER_HOST` | `PROVIDER_ADDRESS` |
 | `CHECK_TIMES=06:00,18:00` | `CHECK_SCHEDULE=0 6,18 * * *` |
 | `AUDIT_TIMES=never` | `AUDIT_SCHEDULE=off` |
 | `CHECK_ON_START=yes` | `RUN_ON_START=true` |

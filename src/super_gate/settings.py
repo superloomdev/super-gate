@@ -12,7 +12,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from super_gate import cron, renamed, values
+from super_gate import cron, providers, renamed, values
+from super_gate.providers.contract import Connection
 
 # === Types ===
 
@@ -21,21 +22,24 @@ FORMATS = ("apprise", "ntfy", "discord", "slack")
 MODES = ("update", "notify")
 DAY_S = 86400
 
+# The settings of the provider, and the fields of a connection that they fill
+PROVIDER = (
+    "PROVIDER",
+    "PROVIDER_ADDRESS",
+    "PROVIDER_KEY",
+    "PROVIDER_KEY_FILE",
+    "PROVIDER_ENDPOINT_ID",
+    "PROVIDER_TLS_VERIFY",
+)
+FIELDS = {
+    "address": "PROVIDER_ADDRESS",
+    "key": "PROVIDER_KEY or PROVIDER_KEY_FILE",
+    "endpoint": "PROVIDER_ENDPOINT_ID",
+}
+
 
 class SettingsError(ValueError):
     """A setting has a value that cannot work. The text names the setting."""
-
-
-@dataclass(frozen=True)
-class ServerSettings:
-    """One Docker server: a socket or address, or a Portainer environment."""
-
-    name: str
-    docker_host: str = ""
-    portainer_url: str = ""
-    endpoint: int = 0
-    token: str = field(default="", repr=False)
-    verify_tls: bool = True
 
 
 @dataclass(frozen=True)
@@ -43,7 +47,7 @@ class Settings:
     """All settings of one run."""
 
     data_dir: Path
-    servers: tuple[ServerSettings, ...]
+    servers: tuple[Connection, ...]
     mode: str
     check_schedule: tuple[cron.Cron, ...]
     audit_schedule: tuple[cron.Cron, ...]
@@ -69,7 +73,6 @@ class Settings:
     notification_type: str
     notification_token: str = field(repr=False)
     rules_file: Path
-    builds_dir: Path
     old_names: dict[str, str]
 
     def public(self) -> dict[str, Any]:
@@ -78,7 +81,7 @@ class Settings:
         # Name each field, so that a new secret can never slip in
         return {
             "mode": self.mode,
-            "servers": [server.name for server in self.servers],
+            "servers": {server.name: server.provider for server in self.servers},
             "check_schedule": [line.text for line in self.check_schedule],
             "audit_schedule": [line.text for line in self.audit_schedule],
             "report_schedule": [line.text for line in self.report_schedule],
@@ -127,7 +130,7 @@ def _load(env: Mapping[str, str], old_names: dict[str, str]) -> Settings:
     # Everything has a value that works without a setting
     return Settings(
         data_dir=Path(env.get("DATA_DIR", "/data")),
-        servers=_connections(env),
+        servers=_connections(env, old_names),
         mode=_choice(env, "MODE", "update", MODES),
         check_schedule=_schedule(env, "CHECK_SCHEDULE", "0 */6 * * *"),
         audit_schedule=_schedule(env, "AUDIT_SCHEDULE", "0 3 * * *"),
@@ -153,47 +156,43 @@ def _load(env: Mapping[str, str], old_names: dict[str, str]) -> Settings:
         notification_type=_choice(env, "NOTIFICATION_TYPE", "apprise", FORMATS),
         notification_token=_secret(env, "NOTIFICATION_TOKEN"),
         rules_file=Path(env.get("RULES_FILE", "/config/rules.json")),
-        builds_dir=Path(env.get("BUILDS_DIR", "/builds")),
         old_names=old_names,
     )
 
 
-def _connections(env: Mapping[str, str]) -> tuple[ServerSettings, ...]:
-    # A file with several servers, one Portainer, or Docker itself
+def _connections(env: Mapping[str, str], old_names: dict[str, str]) -> tuple[Connection, ...]:
+    # One server from the settings, or a file with several
     path = Path(env.get("SERVERS_FILE", "/config/servers.json"))
-    portainer = env.get("PORTAINER_URL", "").strip().rstrip("/")
     if path.is_file():
-        if portainer:
-            raise SettingsError(f"PORTAINER_URL and {path} are both set. Use one of them")
+        also = [name for name in PROVIDER if env.get(name)]
+        if also:
+            raise SettingsError(f"{also[0]} and {path} are both set. Use one of them")
         return _servers(path)
-    return (_portainer(env, portainer) if portainer else _local(env),)
 
-
-def _portainer(env: Mapping[str, str], url: str) -> ServerSettings:
-    # The Portainer of this server
-    if not url.startswith(("http://", "https://")):
-        raise SettingsError("PORTAINER_URL must begin with http:// or https://")
-    token = _secret(env, "PORTAINER_TOKEN")
-    if not token:
-        raise SettingsError("PORTAINER_TOKEN or PORTAINER_TOKEN_FILE must hold the access token")
-    return ServerSettings(
+    # Each provider has a usual address, or none
+    name = _choice(env, "PROVIDER", "docker", providers.NAMES)
+    address = env.get("PROVIDER_ADDRESS", "").strip() or providers.ADAPTERS[name][2]
+    found = Connection(
         name=env.get("SERVER_NAME", "local"),
-        portainer_url=url,
-        endpoint=_read(env, "PORTAINER_ENDPOINT_ID", "", _above_zero(_whole)),
-        token=token,
-        verify_tls=_read(env, "PORTAINER_TLS_VERIFY", "true", values.truth),
+        provider=name,
+        address=address.rstrip("/"),
+        key=_secret(env, "PROVIDER_KEY"),
+        endpoint=_read(env, "PROVIDER_ENDPOINT_ID", "0", _whole),
+        verify_tls=_read(env, "PROVIDER_TLS_VERIFY", "true", values.truth),
     )
 
+    # Tell everything that is wrong at once, before anything starts
+    wrong = providers.problems(found)
+    if wrong:
+        text = "; ".join(
+            f"{old_names.get(FIELDS[field], FIELDS[field])} {problem}"
+            for field, problem in wrong.items()
+        )
+        raise SettingsError(f"PROVIDER is {name}, but {text}")
+    return (found,)
 
-def _local(env: Mapping[str, str]) -> ServerSettings:
-    # The server whose Docker socket is mounted
-    host = env.get("DOCKER_HOST", "unix:///var/run/docker.sock")
-    if not host.startswith(("unix://", "tcp://", "http://", "https://")):
-        raise SettingsError("DOCKER_HOST must begin with unix://, tcp://, http:// or https://")
-    return ServerSettings(name=env.get("SERVER_NAME", "local"), docker_host=host)
 
-
-def _servers(path: Path) -> tuple[ServerSettings, ...]:
+def _servers(path: Path) -> tuple[Connection, ...]:
     # Read the list of servers
     try:
         rows = json.loads(path.read_text(encoding="utf-8"))
@@ -207,22 +206,27 @@ def _servers(path: Path) -> tuple[ServerSettings, ...]:
     return servers
 
 
-def _server(row: dict[str, Any], path: Path) -> ServerSettings:
-    # A Docker address needs nothing else
-    if row.get("docker_host"):
-        return ServerSettings(name=row["name"], docker_host=row["docker_host"])
-
-    # The token of Portainer stands in a file of its own
-    token = Path(row["token_file"]).read_text(encoding="utf-8").strip()
-    if not token:
-        raise SettingsError(f"{path}: the token file of {row['name']} is empty")
-    return ServerSettings(
+def _server(given: dict[str, Any], path: Path) -> Connection:
+    # The key stands in a file of its own
+    row = renamed.server(given)
+    key_file = row.get("key_file")
+    found = Connection(
         name=row["name"],
-        portainer_url=row["portainer_url"].rstrip("/"),
-        endpoint=int(row["endpoint"]),
-        token=token,
+        provider=row.get("provider", "docker"),
+        address=str(row["address"]).rstrip("/"),
+        key=Path(key_file).read_text(encoding="utf-8").strip() if key_file else "",
+        endpoint=int(row.get("endpoint", 0)),
         verify_tls=bool(row.get("verify_tls", True)),
     )
+
+    # The same check as for the settings
+    if found.provider not in providers.NAMES:
+        raise SettingsError(f"{path}: the provider of {found.name} must be docker or portainer")
+    wrong = providers.problems(found)
+    if wrong:
+        text = "; ".join(f"{field} {problem}" for field, problem in wrong.items())
+        raise SettingsError(f"{path}: {found.name} uses {found.provider}, but {text}")
+    return found
 
 
 def _secret(env: Mapping[str, str], name: str) -> str:

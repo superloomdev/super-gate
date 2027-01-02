@@ -253,15 +253,16 @@ class Updates:
             read_image(app, remote, move.image, move.new_id, installed=False)
         new = self._scan(move, move.new_id, "new")
 
-        # The running version is the measure. Without it, the new one must be clean
+        # The running version is the measure. When nobody can read it, the new one must be clean
         old, change = None, {}
         try:
             read_image(app, server, move.image, move.old_id)
-            old = self._scan(move, move.old_id, "running")
-            change = differences(app.contents.facts(move.old_id), app.contents.facts(move.new_id))
         except (DockerError, ToolError, OSError, ValueError, KeyError) as exc:
             text = f"The running version of {move.image} could not be compared"
             self._error("compare.failed", text, exc, **move.facts())
+        else:
+            old = self._scan(move, move.old_id, "running")
+            change = differences(app.contents.facts(move.old_id), app.contents.facts(move.new_id))
 
         # Write down the whole comparison, also when all is well
         against = reasons_against(new, old, change, move.image in self._approved)
@@ -282,6 +283,10 @@ class Updates:
         app = self._app
         report = app.scanner.scan(move.image, image_id)
         log_scan(app, report, which, move.server)
+
+        # A missing answer looks like a clean image, so nobody decides with it
+        if report.unanswered:
+            raise ToolError(f"the scan is not complete: {'; '.join(report.unanswered)}")
         return report
 
     def _block(self, verdicts: list[tuple[Move, list[str]]]) -> None:
@@ -328,7 +333,7 @@ class Updates:
             sick = {c.name for c in server.containers() if not c.is_well}
             for move in group:
                 server.tag(move.image, move.new_id)
-            app.deployers[first.server].deploy(first.stack, containers, wanted)
+            app.providers[first.server].deploy(first.stack, containers, wanted)
             limit = policy.health_timeout_s(app.settings, containers)
             problem = server.wait_until_well(
                 first.stack, wanted, sick, limit, app.settings.stable_s

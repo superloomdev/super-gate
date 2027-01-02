@@ -8,7 +8,7 @@ permissions:
   packages: write
 jobs:
   image:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     env:
       IMAGE: ghcr.io/superloomdev/super-gate
     steps:
@@ -17,7 +17,11 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          python-version: "3.12"
+          python-version: "3.15"
+      - name: Nothing old goes into a release
+        run: uv run --locked python scripts/update-versions.py --check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - run: bash scripts/lint.sh
       - run: bash scripts/test.sh
       - name: The tag must be the version of the code
@@ -29,7 +33,7 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           docker run --privileged --rm tonistiigi/binfmt --install arm64
           docker buildx create --use
-          docker buildx build --platform linux/amd64,linux/arm64 --push \
+          docker buildx build --platform linux/amd64,linux/arm64 --pull --push \
             --provenance=true --sbom=true \
             --label "org.opencontainers.image.version=$version" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \

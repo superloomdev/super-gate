@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from super_gate.runner import ToolError, run
+from super_gate.scan import releases
 from super_gate.scan.findings import Finding, ToolAnswer
 
 # === Types ===
@@ -25,8 +26,8 @@ NEED_PATH = ("python-pkg", "node-pkg", "gemspec")
 def refresh(limit_s: int) -> None:
     """Gets the newest database."""
 
-    # Trivy looks first whether there is a newer one
-    done = run(["trivy", "image", "--download-db-only", "--quiet"], limit_s)
+    # Trivy looks first whether there is a newer one. With --quiet, it would hide the reason
+    done = run(["trivy", "image", "--download-db-only", "--no-progress"], limit_s)
     if done.code != 0:
         raise ToolError(f"trivy could not update its database: {done.err.strip()[-300:]}")
 
@@ -37,15 +38,27 @@ def scan(folder: Path, limit_s: int) -> tuple[ToolAnswer, str]:
     # refresh() brings the database, so that this step is never slow
     command = ["trivy", "sbom", "--format", "json", "--cache-backend", "memory", "--quiet"]
     command += ["--skip-db-update", "--timeout", f"{limit_s}s"]
-    done = run([*command, str(folder / PACKAGES)], limit_s)
-    if not done.out.strip():
-        raise ToolError(f"trivy gave no answer: {done.err.strip()[-300:]}")
-    answer = parse(json.loads(done.out))
-    answer.seconds = done.seconds
-    return answer, done.out
+
+    # Nearly every image needs one pass
+    answers, raw = [], []
+    for row in releases.passes(folder):
+        other = [] if row.as_named else ["--distro", f"debian/{row.release}"]
+        done = run([*command, *other, str(folder / PACKAGES)], limit_s)
+        if done.code != 0 or not done.out.strip():
+            raise ToolError(f"trivy gave no answer: {done.err.strip()[-300:]}")
+        answers.append(parse(json.loads(done.out), row))
+        answers[-1].seconds = done.seconds
+        raw.append(done.out)
+
+    # The first pass has the name of the system
+    first = answers[0]
+    first.findings = [finding for answer in answers for finding in answer.findings]
+    first.seconds = sum(answer.seconds for answer in answers)
+    first.end_of_life = any(answer.end_of_life for answer in answers)
+    return first, "\n".join(raw)
 
 
-def parse(data: dict[str, Any]) -> ToolAnswer:
+def parse(data: dict[str, Any], scan: releases.Pass = releases.WHOLE) -> ToolAnswer:
     """Turns the output of Trivy into findings."""
 
     # The base system and whether its maker still repairs it
@@ -55,7 +68,10 @@ def parse(data: dict[str, Any]) -> ToolAnswer:
 
     # Leave out packages that are only named in a list
     for result in data.get("Results") or []:
+        is_debian = result.get("Class") == "os-pkgs"
         for row in result.get("Vulnerabilities") or []:
+            if not scan.takes(row.get("InstalledVersion", ""), is_debian):
+                continue
             if result.get("Type") in NEED_PATH and not row.get("PkgPath"):
                 continue
             answer.findings.append(

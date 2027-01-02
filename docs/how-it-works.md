@@ -13,13 +13,13 @@ version is kept out.
 3. **Download.** The server downloads exactly this digest. It gets no tag, and
    the running app is not touched. With `MODE=notify`, the server downloads
    nothing. Super Gate then gets the files from the registry itself.
-4. **Read.** Trivy and Grype list what is inside: packages, secrets, layers,
+4. **Read.** Trivy and Syft list what is inside: packages, secrets, layers,
    build steps, the start program. An image never changes, so this happens once
-   for each version. When Docker holds only a part of the layers, the registry gives
+   for each version, and again when one of these programs gets a newer version. When Docker holds only a part of the layers, the registry gives
    the missing ones, and their digests are checked.
 5. **Scan.** Trivy, Grype and OSV-Scanner compare the lists with their
    vulnerability databases. A vulnerability that is known under several numbers
-   counts once.
+   counts once. [How a result is made](accuracy.md) has the details.
 6. **Compare.** The same happens with the running version. The next part says
    what counts.
 7. **Install.** The tag moves to the new version. A stack in Portainer is
@@ -27,6 +27,17 @@ version is kept out.
    with the same options.
 8. **Verify.** Every container must run the new version, become healthy and stay
    so. What was sick before the update does not count.
+
+When a scanner gives no answer, or its database is older than five days, nothing
+is decided. The old version keeps running, and the next check tries again.
+
+## Super Gate reports, you decide
+
+Super Gate does two things: it looks for newer versions, and it looks at what is
+installed. It never builds or changes an image. When an installed app has a
+vulnerability and its maker has no newer version, the report says so. You, or an
+AI agent that reads the report, decide what to do: wait, build the image again,
+or use another one.
 
 ## What is installed is never downloaded again
 

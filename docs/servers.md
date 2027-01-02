@@ -37,16 +37,17 @@ own file, and the stack stays the truth. No Docker socket is mounted.
    [
      {
        "name": "home",
-       "portainer_url": "https://portainer.example.com",
+       "provider": "portainer",
+       "address": "https://portainer.example.com",
        "endpoint": 2,
-       "token_file": "/run/secrets/portainer_home",
+       "key_file": "/run/secrets/portainer_home",
        "verify_tls": true
      }
    ]
    ```
 
 4. Mount the file to `/config/servers.json` and give the token as a secret. Leave
-   out `PORTAINER_URL`.
+   out `PROVIDER` and all settings that begin with it.
 
 When your secrets come from variables (`environment:` in the part `secrets` of
 the file), take out `read_only: true`. Docker Compose cannot write them into a
@@ -57,10 +58,10 @@ signed. Do this only inside your own network.
 
 ### With an address of Docker
 
-An entry can also name an address:
+An entry can also name the address of a Docker server:
 
 ```json
-[{"name": "second", "docker_host": "tcp://docker-proxy:2375"}]
+[{"name": "second", "provider": "docker", "address": "tcp://docker-proxy:2375"}]
 ```
 
 The proxy must allow Super Gate to read images and containers, to download

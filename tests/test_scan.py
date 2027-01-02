@@ -23,7 +23,7 @@ from super_gate.scan.contents import (
     _write_installed,
     package_path,
 )
-from super_gate.scan.findings import Finding, Report, ToolAnswer, one_number_each
+from super_gate.scan.findings import ACCEPTED, FALSE_ALARM, Finding, Report, ToolAnswer
 from super_gate.scan.rules import Rules, RulesError
 from tests.support import World, flaw
 
@@ -36,7 +36,7 @@ def report(*findings: Finding, **changes: Any) -> Report:
         "system": "debian 13",
         "end_of_life": False,
         "findings": list(findings),
-        "ignored": [],
+        "set_aside": [],
         "secrets": [],
         "ignored_secrets": [],
         "tools": {},
@@ -98,23 +98,6 @@ class ParseTest(unittest.TestCase):
         self.assertTrue(second.malicious)
 
 
-class NumbersTest(unittest.TestCase):
-    """One flaw counts once."""
-
-    def test_should_count_once_when_three_lists_have_a_number_of_their_own(self) -> None:
-        findings = [
-            flaw("GHSA-1", source="grype", aliases=("CVE-7",)),
-            flaw("GO-1", source="osv", aliases=("GHSA-1",)),
-            flaw("CVE-7"),
-        ]
-        self.assertEqual({f.id for f in one_number_each(findings)}, {"CVE-7"})
-
-    def test_should_keep_two_numbers_when_one_advisory_has_two_flaws(self) -> None:
-        both = flaw("GHSA-1", aliases=("CVE-7", "CVE-8"))
-        numbers = [f.id for f in one_number_each([both, flaw("CVE-7"), flaw("CVE-8")])]
-        self.assertEqual(numbers, ["CVE-7", "CVE-7", "CVE-8"])
-
-
 class ContentsTest(unittest.TestCase):
     """What is noted about an image."""
 
@@ -147,14 +130,14 @@ class ContentsTest(unittest.TestCase):
         self.assertEqual(package_path(parts[0]), "lib/a")
 
 
-class GrypeListTest(unittest.TestCase):
-    """The package list of Grype is kept for a long time, so it must be complete."""
+class SyftListTest(unittest.TestCase):
+    """The package list for Grype is kept for a long time, so it must be complete."""
 
     def test_should_refuse_an_empty_list(self) -> None:
         folder = Path(tempfile.mkdtemp())
 
         def run(command: list[str], *_rest: Any) -> Result:
-            Path(command[3].split("=", 1)[1]).touch()
+            Path(command[4].split("=", 1)[1]).touch()
             return Result(1, "", "no database", 0.1)
 
         reader = Contents(World().settings)
@@ -162,7 +145,7 @@ class GrypeListTest(unittest.TestCase):
             mock.patch("super_gate.scan.contents.run", run),
             self.assertRaisesRegex(ToolError, "no database"),
         ):
-            reader._grype(folder / "image.tar", folder)
+            reader._syft(folder / "image.tar", folder)
 
 
 class RulesTest(unittest.TestCase):
@@ -172,7 +155,8 @@ class RulesTest(unittest.TestCase):
         self.file = Path(tempfile.mkdtemp()) / "rules.json"
 
     def _why(self, finding: Finding, system: str = "debian 13") -> str:
-        return Rules(self.file).why_ignored(finding, "team/app:latest", system)
+        row = Rules(self.file).set_aside(finding, "team/app:latest", system)
+        return row.why if row else ""
 
     def test_should_ignore_kernel_headers(self) -> None:
         self.assertIn("kernel", self._why(flaw(package="linux-libc-dev")))
@@ -186,9 +170,20 @@ class RulesTest(unittest.TestCase):
         self.assertIn("musl", self._why(flaw("CVE-2026-123158")))
         self.assertEqual(self._why(flaw("CVE-2026-123158"), "alpine 3.22"), "")
 
-    def test_should_ignore_packages_when_they_are_from_another_debian(self) -> None:
-        self.assertIn("Debian 12", self._why(flaw(version="1.0+deb12u3")))
-        self.assertEqual(self._why(flaw(version="1.0+deb13u3")), "")
+    def test_should_tell_a_fact_from_a_decision(self) -> None:
+        self.file.write_text('[{"package": "openssl", "why": "never reached from outside"}]')
+        rules = Rules(self.file)
+        for package, kind in (("openssl", ACCEPTED), ("linux-libc-dev", FALSE_ALARM)):
+            row = rules.set_aside(flaw(package=package), "team/app:1", "debian 13")
+            self.assertEqual(row.kind if row else "", kind)
+
+    def test_should_want_a_proof_for_a_false_alarm(self) -> None:
+        rule = '[{"kind": "false-alarm", "package": "x", "why": "y"%s}]'
+        self.file.write_text(rule % "")
+        with self.assertRaisesRegex(RulesError, "proof"):
+            Rules(self.file)
+        self.file.write_text(rule % ', "source": "https://x"')
+        self.assertIn("https://x", self._why(flaw(package="x")))
 
     def test_should_never_ignore_malware(self) -> None:
         self.file.write_text('[{"package": ".*", "why": "all"}]')
@@ -200,6 +195,7 @@ class RulesTest(unittest.TestCase):
             '[{"package": "x"}]',
             '[{"pakage": "x", "why": "y"}]',
             '[{"id": "(", "why": "y"}]',
+            '[{"id": "x", "why": "y", "kind": "maybe"}]',
         ):
             self.file.write_text(text)
             with self.assertRaises(RulesError):
@@ -355,9 +351,17 @@ class ScannerTest(unittest.TestCase):
         world.app.scanner._tools = {"trivy": world._scan, "grype": broken}
         result = world.app.scanner.scan("team/app", image_id)
         self.assertFalse(result.tools["grype"]["ok"])
+        self.assertEqual(result.unanswered, ["grype: no database"])
         self.assertIn("no database", str(result.tools["grype"]["error"]))
         saved = json.loads(world.app.scanner.report_path(image_id).read_text())
-        self.assertEqual(saved["counts"]["critical"], 0)
+        self.assertEqual((saved["counts"]["critical"], saved["complete"]), (0, False))
+
+    def test_should_read_again_when_a_reader_is_newer(self) -> None:
+        world = World()
+        image_id, server = world.docker.add_image("team/app", "a"), world.app.servers["local"]
+        world.app.contents.read(server, "team/app", image_id, True)
+        with mock.patch.object(world.app.contents, "_readers", lambda: {"form": "newer"}):
+            self.assertTrue(world.app.contents.read(server, "team/app", image_id, True))
 
     def test_should_read_an_image_once(self) -> None:
         world = World()

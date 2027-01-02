@@ -9,11 +9,15 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, ClassVar
 
 from super_gate.docker.client import Client, DockerError
-from super_gate.docker.deploy import Portainer, new_container
+from super_gate.docker.replace import COMPOSE_IMAGE, Replacer, new_container
 from super_gate.docker.server import Server
+from super_gate.providers import ADAPTERS, connect
+from super_gate.providers.contract import Connection
+from super_gate.providers.docker import Docker
+from super_gate.providers.portainer import Portainer
 from tests.support import FakeDocker
 
 
@@ -96,14 +100,14 @@ class NewContainerTest(unittest.TestCase):
         }
 
     def _new(self) -> dict[str, Any]:
-        return new_container(self.old, self.image, "team/app:latest", "sha256:new")
+        return new_container(self.old, self.image, "team/app:latest")
 
     def test_should_drop_defaults_when_they_came_from_the_old_image(self) -> None:
         body = self._new()
         self.assertEqual(body["Env"], ["MINE=yes"])
         for key in ("Cmd", "Entrypoint", "WorkingDir", "Hostname"):
             self.assertNotIn(key, body)
-        self.assertEqual(body["Labels"], {"mine": "yes", "com.docker.compose.image": "sha256:new"})
+        self.assertEqual(body["Labels"], {"mine": "yes", "com.docker.compose.image": "old"})
 
     def test_should_keep_the_command_when_a_person_chose_it(self) -> None:
         self.old["Config"]["Cmd"] = ["serve", "--fast"]
@@ -111,6 +115,16 @@ class NewContainerTest(unittest.TestCase):
 
     def test_should_keep_data_when_a_volume_has_no_name(self) -> None:
         self.assertEqual(self._new()["HostConfig"]["Binds"], ["data:/data", "9f3c:/cache"])
+
+    def test_should_keep_data_when_compose_asked_for_a_volume_without_a_name(self) -> None:
+        mounts: list[dict[str, Any]] = [
+            {"Type": "volume", "Target": "/cache", "VolumeOptions": {}},
+            {"Type": "volume", "Target": "/data", "Source": "data"},
+            {"Type": "tmpfs", "Target": "/tmp"},
+        ]
+        self.old["HostConfig"]["Mounts"] = mounts
+        found = self._new()["HostConfig"]["Mounts"]
+        self.assertEqual(found, [{**mounts[0], "Source": "9f3c"}, *mounts[1:]])
 
     def test_should_keep_addresses_when_networks_have_them(self) -> None:
         networks = self._new()["NetworkingConfig"]["EndpointsConfig"]
@@ -123,6 +137,44 @@ class NewContainerTest(unittest.TestCase):
         self.assertNotIn("NetworkingConfig", self._new())
 
 
+class ComposeLabelTest(unittest.TestCase):
+    """Docker Compose must recognize its container, whatever its version."""
+
+    PLATFORM: ClassVar[dict[str, str]] = {"architecture": "amd64", "os": "linux"}
+
+    def _label(self, before: str, *, newer_store: bool) -> str:
+        docker = FakeDocker()
+        old, new = docker.add_image("team/app", "a"), docker.add_image("team/app", "b")
+        labels = {COMPOSE_IMAGE: before.replace("ID", old)} if before else {}
+        number = docker.add_container("app", "team/app:1", old, labels=labels)
+        if newer_store:
+            part = {"digest": "sha256:part-a", "platform": self.PLATFORM}
+            docker.containers[number]["ImageManifestDescriptor"] = part
+            docker.images[new]["Manifests"] = [
+                self._part("sha256:arm", {"architecture": "arm64", "os": "linux"}),
+                self._part("sha256:part-b", self.PLATFORM),
+            ]
+        docker.tags["team/app:1"] = new
+        server = Server("local", docker)
+        Replacer(docker).replace(server.containers(), {"app": new})
+        found = docker.running("app")["Config"]["Labels"].get(COMPOSE_IMAGE, "")
+        return str(found).replace(new, "NEW")
+
+    def _part(self, digest: str, platform: dict[str, str]) -> dict[str, Any]:
+        row: dict[str, Any] = {"ID": digest, "Kind": "image", "Available": True}
+        return {**row, "Descriptor": {"digest": digest, "platform": platform}}
+
+    def test_should_write_the_same_kind_of_number_as_before(self) -> None:
+        for before, newer, wanted in (
+            ("ID", False, "NEW"),
+            ("ID", True, "NEW"),
+            ("sha256:part-a", True, "sha256:part-b"),
+            ("", True, ""),
+        ):
+            with self.subTest(before=before, newer=newer):
+                self.assertEqual(self._label(before, newer_store=newer), wanted)
+
+
 class FakePortainer:
     """One stack whose deployment takes two looks to finish."""
 
@@ -131,9 +183,7 @@ class FakePortainer:
         self.body: dict[str, Any] = {}
         self.looks = 0
 
-    def call(
-        self, method: str, path: str, body: Any = None, timeout_s: int = 60, kind: str = ""
-    ) -> bytes:
+    def call(self, method: str, path: str, body: Any = None, timeout_s: int = 60) -> bytes:
         if path == "/stacks":
             return json.dumps([{"Id": 7, "Name": "web", "EndpointId": 2}]).encode()
         if path.endswith("/file"):
@@ -158,8 +208,8 @@ class PortainerTest(unittest.TestCase):
 
     def _deploy(self, end: int) -> FakePortainer:
         fake = FakePortainer(end)
-        server = Server("local", FakeDocker())
-        Portainer(server, fake, 2, 60, sleep=lambda _s: None).deploy("web", [], {})
+        way = Connection("local", "portainer", "https://p", "secret", 2)
+        Portainer(way, 60, fake, sleep=lambda _s: None).deploy("web", [], {})
         return fake
 
     def test_should_send_file_and_variables_when_it_deploys(self) -> None:
@@ -171,6 +221,51 @@ class PortainerTest(unittest.TestCase):
     def test_should_raise_when_portainer_failed_in_the_background(self) -> None:
         with self.assertRaisesRegex(DockerError, "could not deploy"):
             self._deploy(end=4)
+
+
+class ProvidersTest(unittest.TestCase):
+    """Every adapter keeps the same contract."""
+
+    WAYS = (
+        Connection("a", "docker", "unix:///var/run/docker.sock"),
+        Connection("b", "portainer", "https://p", "secret", 2),
+    )
+
+    def test_should_have_one_example_for_each_adapter(self) -> None:
+        self.assertEqual({way.provider for way in self.WAYS}, set(ADAPTERS))
+
+    def test_should_give_the_docker_api_and_nothing_more(self) -> None:
+        for way in self.WAYS:
+            with self.subTest(way.provider):
+                found = connect(way, 60)
+                self.assertEqual({n for n in dir(found) if n[0] != "_"}, {"api", "deploy"})
+
+    def test_should_reach_docker_through_portainer(self) -> None:
+        plain, through = (connect(way, 60).api for way in self.WAYS)
+        self.assertEqual(getattr(plain, "_prefix"), "")  # noqa: B009
+        self.assertEqual(getattr(through, "_prefix"), "/api/endpoints/2/docker")  # noqa: B009
+
+    def _container(self, docker: FakeDocker, stack: str) -> Server:
+        old, new = docker.add_image("team/app", "a"), docker.add_image("team/app", "b")
+        docker.add_container("app", "team/app:1", old, stack=stack)
+        docker.tags["team/app:1"] = new
+        return Server("local", docker)
+
+    def test_should_replace_the_container_when_portainer_does_not_know_its_stack(self) -> None:
+        for way, stack in ((self.WAYS[0], "web"), (self.WAYS[1], ""), (self.WAYS[1], "other")):
+            with self.subTest(provider=way.provider, stack=stack):
+                docker = FakeDocker()
+                server = self._container(docker, stack)
+                portainer = FakePortainer(1)
+                found = (
+                    Docker(way, 60)
+                    if way.provider == "docker"
+                    else Portainer(way, 60, portainer, sleep=lambda _s: None)
+                )
+                found._replacer._server = server
+                found.deploy(stack, server.containers(), {"app": "sha256:" + "b" * 64})
+                self.assertEqual(docker.running("app")["Image"], "sha256:" + "b" * 64)
+                self.assertEqual(portainer.body, {})
 
 
 class ServerTest(unittest.TestCase):

@@ -6,7 +6,7 @@ decision.
 
 ## Current state
 
-- Version 0.2.0 is tagged.
+- Version 0.2.0 is not released yet.
 - Tested with real servers: replacement of a container through the socket,
   deployment through Portainer, both image stores of Docker.
 
@@ -18,6 +18,8 @@ decision.
 - In the containerd store, Docker can miss layers of an image that runs. Its
   copy then names all layers and holds none of them.
 - `wait_until_well` compares image ids, because tags can move.
+- Grype finds the same in an image and in a list of Syft only when the list has the
+  functions of Go programs (`SYFT_GOLANG_CAPTURE_SYMBOLS=all`).
 - OSV-Scanner reads a file only when its name ends with `.cdx.json`.
 - The first download of the databases took between 3 and 5 minutes on two servers.
 
@@ -27,6 +29,10 @@ decision.
 
 - 0.2.0: one for each server (decision 0005), new names of settings, three labels,
   a list of all apps, `MODE=notify` without any change on the server.
+- `scripts/update-versions.py` keeps everything at its newest version.
+- Found before the release: Grype got its list in a form that invents findings
+  (decision 0007). Building images is gone (decision 0008). Docker and Portainer are
+  two adapters behind one contract (decision 0009).
 
 ### 2027-01-01, sj00 (claude)
 

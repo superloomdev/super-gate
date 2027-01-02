@@ -57,7 +57,13 @@ def run(app: App, reason: str) -> dict[str, int]:
                 continue
             flagged += bool(result.flagged())
             fresh = _fresh(result, known)
-            seen.setdefault(names.repository(item.image), set()).update(_numbers(result))
+            place = names.repository(item.image)
+            seen.setdefault(place, set()).update(_numbers(result))
+
+            # What a scanner did not say today is not gone, and tomorrow it must not be new
+            if result.unanswered:
+                errors += 1
+                seen[place].update(known.get(place, []))
             if fresh:
                 new.append((item, fresh))
                 app.log.write(

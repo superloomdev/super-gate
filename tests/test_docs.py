@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 from super_gate import __version__
-from super_gate.settings import ServerSettings
+from super_gate.providers.contract import Connection
 
 ROOT = Path(__file__).resolve().parent.parent
 CODE = "\n".join(p.read_text(encoding="utf-8") for p in (ROOT / "src").rglob("*.py"))
@@ -37,7 +37,7 @@ class DocsTest(unittest.TestCase):
         self.assertEqual(used, listed - {"TZ"})
 
     def test_should_list_every_event(self) -> None:
-        kinds = "audit|build|check|compare|database|flaw|image|job|label|manual|notify|registry"
+        kinds = "audit|check|compare|database|flaw|image|job|label|manual|notify|registry|scan"
         form = rf"(?:{kinds}|server|service|setting|update)\.[a-z_]+"
         used = set(re.findall(rf'"({form})"', CODE)) - {"image.tar"}
         listed = {name for name in table("logs.md") if re.fullmatch(form, name)}
@@ -62,7 +62,7 @@ class DocsTest(unittest.TestCase):
 
     def test_should_have_an_example_that_works(self) -> None:
         row = json.loads((ROOT / "examples/servers.json").read_text(encoding="utf-8"))[0]
-        known = set(ServerSettings.__dataclass_fields__) | {"token_file"}
+        known = set(Connection.__dataclass_fields__) - {"key"} | {"key_file"}
         self.assertLessEqual(set(row), known)
 
 

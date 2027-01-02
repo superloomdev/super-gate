@@ -15,14 +15,13 @@ from functools import partial
 from pathlib import Path
 from types import FrameType
 
-from super_gate import __version__, audit, builds, inventory, report, schedule
+from super_gate import __version__, audit, inventory, report, schedule
 from super_gate.app import App, build
 from super_gate.cron import Cron
 from super_gate.docker.client import DockerError
 from super_gate.reading import log_scan, read_image, refresh_databases
 from super_gate.runner import ToolError
 from super_gate.scan.rules import RulesError
-from super_gate.scan.scanner import versions
 from super_gate.settings import SettingsError, load
 from super_gate.state import State, only_one
 from super_gate.updates import Updates
@@ -75,8 +74,6 @@ def _parser() -> argparse.ArgumentParser:
         "approve", help="install a version that starts another program, after you checked it"
     )
     approve.add_argument("image", nargs="+", help="its group comes along")
-    rebuild = commands.add_parser("build", help="build and install one of your own images now")
-    rebuild.add_argument("image")
     scan = commands.add_parser("scan", help="scan an image that is on a server")
     scan.add_argument("image")
     scan.add_argument("--server", default="", help="the server, when there is more than one")
@@ -100,7 +97,7 @@ def _serve(app: App, _options: argparse.Namespace) -> int:
         f"Checks: {_spoken(settings.check_schedule)}. Audits: {_spoken(settings.audit_schedule)}",
         version=__version__,
         settings=settings.public(),
-        scanners=versions(settings.scanners),
+        scanners=_programs(app),
     )
 
     # Old names work, but nobody should forget them
@@ -120,6 +117,14 @@ def _serve(app: App, _options: argparse.Namespace) -> int:
         jobs[0][2]()
     schedule.forever(jobs, alive)
     return 0
+
+
+def _programs(app: App) -> dict[str, dict[str, str]]:
+    # Before the first check there can be no database, and that is no problem
+    try:
+        return app.scanner.programs()
+    except ToolError as exc:
+        return {"error": {"problem": str(exc)}}
 
 
 def _spoken(lines: tuple[Cron, ...]) -> str:
@@ -145,9 +150,8 @@ def _safely(app: App, name: str, job: Callable[[App], None]) -> None:
 
 
 def _full_check(app: App) -> None:
-    # Images from registries first, then your own
+    # The return value is for the command line
     Updates(app).run("schedule")
-    builds.run(app, "schedule")
 
 
 def _full_audit(app: App) -> None:
@@ -178,8 +182,6 @@ def _check(app: App, options: argparse.Namespace) -> int:
     with only_one(app.settings.data_dir / "run.lock"):
         app.state = State(app.settings.data_dir / "state.json")
         numbers = Updates(app).run("by hand", [options.image] if options.image else [])
-        if not options.image:
-            builds.run(app, "by hand")
     return 1 if numbers["failed"] or numbers["errors"] else 0
 
 
@@ -192,14 +194,6 @@ def _approve(app: App, options: argparse.Namespace) -> int:
             app.log.write("update.approved", text, image=image)
         numbers = Updates(app, options.image).run("approved by hand", options.image)
     return 0 if numbers["installed"] else 1
-
-
-def _build(app: App, options: argparse.Namespace) -> int:
-    # Always builds, also when nothing is newer
-    with only_one(app.settings.data_dir / "run.lock"):
-        app.state = State(app.settings.data_dir / "state.json")
-        builds.run(app, "by hand", options.image)
-    return 0
 
 
 def _audit(app: App, _options: argparse.Namespace) -> int:
@@ -231,6 +225,9 @@ def _scan(app: App, options: argparse.Namespace) -> int:
         sys.stdout.write(json.dumps(result.as_dict(), indent=1) + "\n")
     else:
         sys.stdout.write("".join(f"- {reason}\n" for reason in result.flagged()) or "Clean.\n")
+        sys.stdout.write("".join(f"Not complete: {text}\n" for text in result.unanswered))
+    if result.unanswered:
+        return 2
     return 1 if result.flagged() else 0
 
 
@@ -249,7 +246,6 @@ _COMMANDS: dict[str, Callable[[App, argparse.Namespace], int]] = {
     "check": _check,
     "approve": _approve,
     "audit": _audit,
-    "build": _build,
     "scan": _scan,
     "notify": _notify,
     "report": _report,

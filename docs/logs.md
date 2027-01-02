@@ -11,7 +11,7 @@ for one thing.
 | `/data/logs/events-YYYY-MM-DD.jsonl` | every event, one JSON object per line, one file per day |
 | `/data/reports/<id>.json` | all findings of one image version. `<id>` is the first 12 letters of the image id |
 | `/data/reports/<id>.<tool>.json.gz` | the untouched output of one scanner |
-| `/data/contents/<image id>/facts.json` | start program, layers, build steps, ports, names of variables |
+| `/data/contents/<image id>/facts.json` | start program, versions of the reading programs, layers, build steps, ports, names of variables |
 | `/data/state.json` | the memory: failed, blocked and known things. Not a log |
 
 ## Start here
@@ -70,16 +70,13 @@ Every line has the same six fields:
 | `compare.failed` | the running version could not be read | the update fields, `problem` |
 | `image.read` | an image was read for the first time | `size_mb`, `seconds`, `server`, `read_from`: `image store`, `registry` (a new version with `MODE=notify`), `image store and registry` or `installed files` |
 | `image.scanned` | one version was scanned | `which`, `counts`, `flagged`, `tools`, `report` |
+| `scan.incomplete` | a scanner gave no answer, so the numbers can be too good. Nothing is decided with them | `image`, `server`, `problem` |
 | `image.deleted` | an old version left the disk | `image_id`, `server` |
 | `image.not_deleted` | an old version could not be deleted | `problem` |
 | `audit.started` | an audit begins | `reason` |
 | `flaw.new` | a running image has something new | `flaws`, `details`, `places` |
 | `audit.error` | one image could not be scanned | `places` |
 | `audit.finished` | an audit ended | `numbers`, `seconds` |
-| `build.started` | one of your own images is built | `bases` |
-| `build.waiting` | a base image is too fresh | `minutes_left` |
-| `build.not_installed` | the new build stays out | `why`, `change` |
-| `build.failed` | the build broke | `reason` |
 | `database.started` | the vulnerability databases are updated | |
 | `database.failed` | a vulnerability database could not be updated | |
 | `registry.failed` | a registry did not answer | `image`, `times` |
@@ -100,10 +97,27 @@ The update fields are `image`, `server`, `stack`, `containers`,
 | `malicious` | packages that are known to be malicious |
 | `exploited` | vulnerabilities that attackers use now (CISA KEV) |
 | `critical` | critical vulnerabilities with a fix |
+| `disputed` | another scanner calls them critical, the one that decides does not. They do not count. See [How a result is made](accuracy.md) |
 | `critical_without_fix` | critical vulnerabilities that nobody can repair yet |
 | `high` | vulnerabilities of the next level. They do not decide anything |
 | `secrets` | secrets inside the image |
-| `ignored` | false alarms by rule. Their reasons stand in the report |
+| `accepted` | would count, but the operator accepts the risk with a rule |
+| `false_alarms` | would count, but a proof says that they do not apply. Sources stand in the report |
+
+## The report file
+
+`/data/reports/<id>.json` has every finding.
+
+| Field | How to read it |
+|---|---|
+| `complete` | `false`: a scanner gave no answer. Do not call the image clean |
+| `tools` | for each scanner: whether it answered, its `version`, and the date of its `database` |
+| `findings[].severity` | the word that decides |
+| `findings[].ratings` | what each scanner says |
+| `set_aside[]` | what does not count, with `kind` (`false alarm` or `accepted`) and `why` |
+
+Two reports of the same image with the same versions, databases and rules are
+equal, apart from `seconds`.
 
 ## Change
 

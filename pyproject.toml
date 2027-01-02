@@ -17,6 +17,10 @@ super-gate = "super_gate.__main__:run"
 [project.urls]
 Source = "https://github.com/superloomdev/super-gate"
 
+[tool.uv]
+# A poisoned release is often found in its first days
+exclude-newer = "7 days"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

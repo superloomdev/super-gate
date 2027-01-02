@@ -69,6 +69,7 @@ class OldNamesTest(unittest.TestCase):
     """Settings of version 0.1 still work."""
 
     OLD: ClassVar[dict[str, str]] = {
+        "DOCKER_HOST": "tcp://proxy:2375",
         "CHECK_TIMES": "02:00,14:30",
         "AUDIT_TIMES": "never",
         "CHECK_ON_START": "yes",
@@ -87,6 +88,7 @@ class OldNamesTest(unittest.TestCase):
 
     def test_should_mean_the_same_as_the_new_name(self) -> None:
         new = {
+            "PROVIDER_ADDRESS": "tcp://proxy:2375",
             "CHECK_SCHEDULE": "0 2 * * *; 30 14 * * *",
             "AUDIT_SCHEDULE": "off",
             "RUN_ON_START": "true",
@@ -134,33 +136,53 @@ class OldNamesTest(unittest.TestCase):
 
 
 class ConnectionTest(unittest.TestCase):
-    """Docker, one Portainer, or a file with several servers."""
+    """PROVIDER says how the server is reached. Nothing is guessed."""
 
     PORTAINER: ClassVar[dict[str, str]] = {
         "SERVER_NAME": "home",
-        "PORTAINER_URL": "https://p/",
-        "PORTAINER_TOKEN": "secret",
-        "PORTAINER_ENDPOINT_ID": "2",
-        "PORTAINER_TLS_VERIFY": "false",
+        "PROVIDER": "portainer",
+        "PROVIDER_ADDRESS": "https://p/",
+        "PROVIDER_KEY": "secret",
+        "PROVIDER_ENDPOINT_ID": "2",
+        "PROVIDER_TLS_VERIFY": "false",
     }
 
-    def test_should_use_portainer_when_its_address_is_set(self) -> None:
+    def test_should_use_the_socket_of_docker_when_nothing_is_set(self) -> None:
+        server = load({}).servers[0]
+        found = (server.name, server.provider, server.address)
+        self.assertEqual(found, ("local", "docker", "unix:///var/run/docker.sock"))
+
+    def test_should_use_portainer_when_it_is_the_provider(self) -> None:
         server = load(self.PORTAINER).servers[0]
-        found = (server.name, server.portainer_url, server.endpoint, server.verify_tls)
-        self.assertEqual(found, ("home", "https://p", 2, False))
+        found = (server.name, server.provider, server.address, server.endpoint, server.verify_tls)
+        self.assertEqual(found, ("home", "portainer", "https://p", 2, False))
         self.assertNotIn("secret", repr(server) + str(load(self.PORTAINER).public()))
 
-    def test_should_name_what_is_missing(self) -> None:
-        for name in ("PORTAINER_TOKEN", "PORTAINER_ENDPOINT_ID"):
-            env = {key: value for key, value in self.PORTAINER.items() if key != name}
+    def test_should_name_everything_that_is_missing_at_once(self) -> None:
+        with self.assertRaises(SettingsError) as caught:
+            load({"PROVIDER": "portainer"})
+        for name in ("PROVIDER_ADDRESS", "PROVIDER_KEY_FILE", "PROVIDER_ENDPOINT_ID"):
+            self.assertIn(name, str(caught.exception))
+
+    def test_should_refuse_when_the_settings_belong_to_the_other_provider(self) -> None:
+        for name in ("PROVIDER_KEY", "PROVIDER_ENDPOINT_ID"):
             with self.subTest(name), self.assertRaisesRegex(SettingsError, name):
-                load(env)
+                load({name: "2"})
+        with self.assertRaisesRegex(SettingsError, "PROVIDER must be one of"):
+            load({"PROVIDER": "podman"})
 
     def test_should_refuse_when_two_ways_are_set(self) -> None:
         path = Path(tempfile.mkdtemp()) / "servers.json"
-        path.write_text('[{"name": "a", "docker_host": "tcp://a"}]')
+        path.write_text('[{"name": "a", "address": "tcp://a"}]')
+        self.assertEqual(load({"SERVERS_FILE": str(path)}).servers[0].provider, "docker")
         with self.assertRaisesRegex(SettingsError, "both"):
             load({**self.PORTAINER, "SERVERS_FILE": str(path)})
+
+    def test_should_check_every_entry_of_the_file(self) -> None:
+        path = Path(tempfile.mkdtemp()) / "servers.json"
+        path.write_text('[{"name": "a", "provider": "portainer", "address": "https://p"}]')
+        with self.assertRaisesRegex(SettingsError, "a uses portainer, but key"):
+            load({"SERVERS_FILE": str(path)})
 
 
 if __name__ == "__main__":

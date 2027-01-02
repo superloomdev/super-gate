@@ -9,12 +9,13 @@ services:
       - TZ=Europe/Berlin
       - SERVER_NAME=home
       - MODE=notify # Tells you about updates. Change it to update when you trust it
-      - PORTAINER_URL=https://portainer:9443
-      - PORTAINER_ENDPOINT_ID=2 # Stands in the address of Portainer, after #!/
-      - PORTAINER_TLS_VERIFY=false # Only inside your own network
-      - PORTAINER_TOKEN_FILE=/run/secrets/portainer_token
+      - PROVIDER=portainer
+      - PROVIDER_ADDRESS=https://portainer:9443
+      - PROVIDER_ENDPOINT_ID=2 # Stands in the address of Portainer, after #!/
+      - PROVIDER_TLS_VERIFY=false # Only inside your own network
+      - PROVIDER_KEY_FILE=/run/secrets/portainer_key
     secrets:
-      - portainer_token
+      - portainer_key
     volumes:
       - ./data:/data # Must belong to the user above
     read_only: true
@@ -24,5 +25,5 @@ services:
       - no-new-privileges:true
 
 secrets:
-  portainer_token:
-    file: ./portainer_token.txt
+  portainer_key:
+    file: ./portainer_key.txt

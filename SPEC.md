@@ -7,6 +7,8 @@ The contract. When two documents disagree, this one wins.
 S1. Super Gate keeps running containers up to date.
 S2. It installs no version that it has not scanned and compared.
 S3. It tells the operator and AI agents what it did and why.
+S4. It never builds or changes an image. What to do about a vulnerability without a
+newer version is the decision of the operator.
 
 ## 2. Actors
 
@@ -57,6 +59,22 @@ says how far an update may go.
 U21. An image that was built on the server is never asked for in a registry, and
 never replaced by one from there.
 
+U22. `PROVIDER` says how the server is reached and how a new version is deployed. A
+missing setting, or one of another provider, stops the start.
+U23. With the provider `docker`, `docker compose up` has nothing to do after an update.
+With the provider `portainer`, the file and the variables of the stack do not change.
+
+## 3a. Result of a scan
+
+R1. Each scanner gives the findings that it gives when it scans the image alone.
+R2. The same image, versions, databases and rules give the same report.
+R3. One order decides the severity: Trivy, Grype, OSV-Scanner. The report has the word
+of each.
+R4. Without an answer of every scanner in `SCANNERS`, or with a database older than five
+days, nothing is decided.
+R5. A false alarm has a source that anybody can check. A risk is accepted only by the
+operator. Both stay in the report.
+
 ## 4. Audit
 
 A1. Every running image is scanned at the times of `AUDIT_SCHEDULE`.
@@ -77,6 +95,11 @@ M4. The list of all apps says for each the rule, its reason and the state.
 L1. Every event has the form in `docs/logs.md`.
 L2. No event holds a secret, a token or the value of a variable.
 L3. A person or an agent can explain each blocked version from the log alone.
+
+## 5a. Versions
+
+V1. Everything that builds this project has its newest version that is a week old.
+V2. A release with something older is not published.
 
 ## 6. Limits
 

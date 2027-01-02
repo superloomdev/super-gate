@@ -76,7 +76,7 @@ def reasons_against(
     if now > before:
         against.append(
             f"it has more known vulnerabilities. Before: {before[0]} actively exploited, "
-            f"{before[1]} critical. Now: {now[0]} and {now[1]}"
+            f"{before[1]} critical. Now: {now[0]} and {now[1]}. New: {_added(new, old)}"
         )
     added = set(new.secrets) - set(old.secrets)
     if len(new.secrets) > len(old.secrets):
@@ -89,6 +89,15 @@ def reasons_against(
 
 
 # === Private Helpers ===
+
+
+def _added(new: Report, old: Report) -> str:
+    # The numbers to look up, those that attackers use first
+    found = [n for kind in ("exploited", "critical") for n in new.ids(kind)]
+    fresh = [
+        n for n in dict.fromkeys(found) if n not in {*old.ids("exploited"), *old.ids("critical")}
+    ]
+    return ", ".join(fresh[:6]) + (f" and {len(fresh) - 6} more" if len(fresh) > 6 else "")
 
 
 def _start(facts: dict[str, Any]) -> str:

@@ -68,3 +68,11 @@ def log_scan(app: App, report: Report, which: str, server: str) -> None:
         tools=report.tools,
         report=str(app.scanner.report_path(report.image_id)),
     )
+
+    # Say it loudly, because the numbers can be too good
+    if report.unanswered:
+        why = "; ".join(report.unanswered)
+        text = f"The scan of {report.image} is not complete: {why}"
+        app.log.write(
+            "scan.incomplete", text, "error", image=report.image, server=server, problem=why
+        )

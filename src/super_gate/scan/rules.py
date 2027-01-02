@@ -1,4 +1,8 @@
-"""Rules for false alarms. Each rule has a reason, and the reason stays in every report."""
+"""Findings that do not count: false alarms, and risks that the operator accepts.
+
+A false alarm is a fact, so its rule names a source. An accepted risk is a
+decision of the operator. Both stay in every report with their reason.
+"""
 
 
 # === Imports ===
@@ -10,12 +14,13 @@ import re
 from pathlib import Path
 from typing import Any
 
-from super_gate.scan.findings import Finding
+from super_gate.scan.findings import ACCEPTED, FALSE_ALARM, Finding, SetAside
 
 # === Types ===
 
 FIELDS = ("id", "package", "version", "path", "image", "system", "system_not", "secret")
-KEYS = {*FIELDS, "fixed_from", "why", "checked"}
+KEYS = {*FIELDS, "fixed_from", "why", "checked", "kind", "source"}
+KINDS = {"false-alarm": FALSE_ALARM, "accepted": ACCEPTED}
 BUILT_IN = Path(__file__).with_name("rules.json")
 
 
@@ -32,15 +37,12 @@ class Rules:
         # The own file is optional
         self._rules = _read(BUILT_IN) + (_read(own_file) if own_file.is_file() else [])
 
-    def why_ignored(self, finding: Finding, image: str, system: str) -> str:
-        """Returns the reason why a finding does not matter, or an empty text."""
+    def set_aside(self, finding: Finding, image: str, system: str) -> SetAside | None:
+        """Returns why a finding does not count, or None when it does."""
 
-        # A malicious package is never a false alarm by rule
+        # No rule can excuse a malicious package
         if finding.malicious:
-            return ""
-        other = _other_release(finding.version, system)
-        if other:
-            return other
+            return None
 
         # The first rule that fits gives the reason
         facts = {
@@ -51,7 +53,11 @@ class Rules:
             "image": image,
             "system": system,
         }
-        return next((r["why"] for r in self._rules if _fits(r, facts)), "")
+        rule = next((rule for rule in self._rules if _fits(rule, facts)), None)
+        if rule is None:
+            return None
+        why = f"{rule['why']} ({rule['source']})" if rule.get("source") else rule["why"]
+        return SetAside(finding, KINDS[rule.get("kind", "accepted")], why)
 
     def why_no_secret(self, secret: str, image: str) -> str:
         """Returns the reason why a found secret is none, or an empty text."""
@@ -75,11 +81,21 @@ def _read(path: Path) -> list[dict[str, Any]]:
                 raise RulesError(
                     f"{path}: a rule needs a reason in why and one known field: {rule}"
                 )
+            _check_kind(path, rule)
             for field in FIELDS:
                 re.compile(rule.get(field, ""))
     except (OSError, ValueError, re.error) as exc:
         raise RulesError(f"{path} cannot be used: {exc}") from exc
     return list(rules)
+
+
+def _check_kind(path: Path, rule: dict[str, Any]) -> None:
+    # Without a source, nobody can check whether it really is a false alarm
+    kind = rule.get("kind", "accepted")
+    if kind not in KINDS:
+        raise RulesError(f"{path}: kind must be one of: {', '.join(KINDS)}: {rule}")
+    if kind == "false-alarm" and "secret" not in rule and not rule.get("source"):
+        raise RulesError(f"{path}: a false alarm needs the address of a proof in source: {rule}")
 
 
 def _fits(rule: dict[str, Any], facts: dict[str, str]) -> bool:
@@ -106,15 +122,3 @@ def _has_repair(version: str, repaired: list[str]) -> bool:
     mine = tuple(int(part) for part in found.groups())
     since = [tuple(int(part) for part in row.split(".")) for row in repaired]
     return any(row[0] == mine[0] and mine >= row for row in since)
-
-
-def _other_release(version: str, system: str) -> str:
-    # Debian repairs a flaw and keeps the main version, so two releases cannot be compared
-    package = re.search(r"[+~]deb(\d+)u", version)
-    release = re.match(r"debian (\d+)", system)
-    if not package or not release or package[1] == release[1]:
-        return ""
-    return (
-        f"A package of Debian {package[1]} in an image that says Debian {release[1]}. "
-        "The versions cannot be compared"
-    )

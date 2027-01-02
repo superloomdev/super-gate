@@ -1,4 +1,4 @@
-"""Calls the Docker API through a socket, an address or Portainer."""
+"""Calls an HTTP API through a socket or an address."""
 
 
 # === Imports ===
@@ -12,8 +12,6 @@ import socket
 import ssl
 from typing import Any, BinaryIO, Protocol
 from urllib.parse import urlsplit
-
-from super_gate.settings import ServerSettings
 
 # === Types ===
 
@@ -32,9 +30,7 @@ class DockerError(RuntimeError):
 class Api(Protocol):
     """What the rest of the program needs from a server."""
 
-    def call(
-        self, method: str, path: str, body: Any = None, timeout_s: int = 60, kind: str = ""
-    ) -> bytes:
+    def call(self, method: str, path: str, body: Any = None, timeout_s: int = 60) -> bytes:
         """Sends one call and returns the answer."""
         ...
 
@@ -69,14 +65,12 @@ class Client:
         self._headers = headers or {}
         self._verify = verify
 
-    def call(
-        self, method: str, path: str, body: Any = None, timeout_s: int = 60, kind: str = ""
-    ) -> bytes:
+    def call(self, method: str, path: str, body: Any = None, timeout_s: int = 60) -> bytes:
         """Sends one call and returns the answer. Raises DockerError for a refusal."""
 
-        # Bytes go out as they are, everything else as JSON
-        data = body if isinstance(body, bytes) or body is None else json.dumps(body).encode()
-        headers = {**self._headers, "Content-Type": kind or "application/json"}
+        # Docker and Portainer both speak JSON
+        data = None if body is None else json.dumps(body).encode()
+        headers = {**self._headers, "Content-Type": "application/json"}
         connection = self._open(timeout_s)
         try:
             connection.request(method, self._prefix + path, data, headers)
@@ -127,28 +121,6 @@ class Client:
         return http.client.HTTPSConnection(
             host, self._parts.port, timeout=timeout_s, context=context
         )
-
-
-# === Public API ===
-
-
-def docker_api(server: ServerSettings) -> Client:
-    """Returns the client for the Docker API of a server."""
-
-    # The mounted socket or an address
-    if server.docker_host:
-        return Client(server.docker_host)
-
-    # Portainer hands each call on to the server
-    path = f"{server.portainer_url}/api/endpoints/{server.endpoint}/docker"
-    return Client(path, {"X-API-Key": server.token}, server.verify_tls)
-
-
-def portainer_api(server: ServerSettings) -> Client:
-    """Returns the client for Portainer itself."""
-
-    # The stacks live beside the Docker API
-    return Client(f"{server.portainer_url}/api", {"X-API-Key": server.token}, server.verify_tls)
 
 
 # === Private Helpers ===

@@ -32,13 +32,15 @@ for AI agents. MIT license.
   it. This program gives input, reads output, compares and decides.
 - **Never install before the comparison.** No path in the code goes from the
   download to the installation without `reasons_against`.
+- **Never build an image.** Report it. The operator decides.
+- **Never ask which provider it is** outside of `providers/`. Extend the contract.
 - **Never start a new version to look at it.** Read its content and its
   configuration only.
 - **Log everything, except secrets.** Each decision is one event with its input.
   Never log a value of a variable, a token, a secret or `NOTIFICATION_URL`.
 - **An event name is a contract.** Add names. Do not rename or remove them.
 - **A false alarm is a bug.** Check a finding before you report it. A rule needs
-  a reason that is true for everybody. All other rules belong to the operator.
+  a source that anybody can check. All other rules belong to the operator.
 - **No runtime dependency.** Python standard library only.
 - **No open port and no database.**
 - **Original work.** Do not copy code from other projects.
@@ -60,12 +62,46 @@ for AI agents. MIT license.
 bash scripts/lint.sh             # ruff, mypy --strict, code shape
 bash scripts/test.sh             # all tests, no Docker needed
 bash scripts/audit.sh            # em dashes, private data, secrets
-python3 scripts/update-scanners.py   # newest scanners into the Dockerfile
-docker build -t super-gate:dev . # the image
+uv run python scripts/update-versions.py   # the newest version of everything, see below
+docker build --pull -t super-gate:dev . # the image, with the newest base
 python3 scripts/test-docker.py super-gate:dev   # a real, throwaway Docker, before a release
+python3 scripts/test-docker.py super-gate:dev --older-store   # the other image store
+python3 scripts/test-accuracy.py super-gate:dev postgres:18 redis:7-alpine   # before a release
 ```
 
 Run the first three before each commit.
+
+## Always the newest versions
+
+Nobody installs a security tool that is old itself. So every build begins with this:
+
+1. Run `uv run python scripts/update-versions.py`. It looks at everything that this
+   project is built with, writes the newest versions and checksums, and prints one line
+   for each: the scanners, Python and Alpine, the actions and the machine of GitHub, the
+   images of the tests, and the tools that check the code.
+2. Read the release notes of everything that got a new main version.
+3. Run all checks, and the real tests with the new image.
+
+- **Before a release, `scripts/before-release.sh` must pass.** It stops when something is
+  old. The workflow `release.yml` looks once more and publishes nothing old.
+- **Never skip it, and never write a version by hand.** When you add something with a
+  version, add it to the script too. `tests/test_versions.py` finds forgotten images.
+- **A release must be a week old**, because a poisoned one is often found in its first
+  days. The script shows a younger one. Take it earlier only when the owner says so, for
+  example for a repair that cannot wait.
+- **When a version has another checksum or commit than before, stop.** Tell the owner. It
+  can be an attack.
+- The oldest Python that is promised (`requires-python`) changes only with a decision of
+  the owner. The checks run with the oldest and the newest.
+
+## Release
+
+1. Do the part above. Raise the version in `pyproject.toml` and
+   `src/super_gate/__init__.py`, run `uv lock`, and write `CHANGELOG.md`.
+2. Commit, then run `bash scripts/before-release.sh`. It says what to do next.
+3. Run the real tests that it names, on a server that may be used for it.
+4. Set the tag. The owner pushes `main` and the tag.
+5. Look at the result on GitHub, and scan the published image with itself.
 
 ## Where things live
 
@@ -78,13 +114,16 @@ Run the first three before each commit.
 | `src/super_gate/renamed.py` | old names of settings |
 | `src/super_gate/inventory.py` | the list of all apps |
 | `src/super_gate/audit.py` | the daily scan of everything that runs |
-| `src/super_gate/builds.py` | images that the operator builds |
 | `src/super_gate/manual.py` | apps that a person updates by hand |
 | `src/super_gate/news.py`, `notify.py` | one message for a run, and how it is sent |
 | `src/super_gate/compare.py` | the decision. Change it only with a decision record |
-| `src/super_gate/docker/` | Docker API, Portainer, replacement of a container |
+| `src/super_gate/providers/` | one contract, one adapter for each provider |
+| `src/super_gate/docker/` | Docker API and the replacement of a container, for every provider |
 | `src/super_gate/scan/` | one file for each scanner, rules, report |
 | `src/super_gate/events.py` | the log |
+| `scripts/update-versions.py` | the newest version of everything that builds this project |
+| `scripts/before-release.sh` | everything that must be true before a tag |
+| `scripts/bench.py` | the throwaway Docker of `test-docker.py` |
 | `docs/logs.md` | contract of the log. Tests compare it with the code |
 | `docs/configuration.md` | all settings. Tests compare it with the code |
 | `__dev__/` | private: plans, issues, notes. Never committed |

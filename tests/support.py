@@ -12,8 +12,8 @@ from urllib.parse import parse_qs, unquote
 
 from super_gate.app import App
 from super_gate.docker.client import DockerError
-from super_gate.docker.deploy import Recreate
-from super_gate.docker.server import Server
+from super_gate.docker.replace import Replacer
+from super_gate.docker.server import Container, Server
 from super_gate.events import EventLog, read
 from super_gate.notify import Notifier
 from super_gate.registry import RegistryError
@@ -89,9 +89,7 @@ class FakeDocker:
         }
         return number
 
-    def call(
-        self, method: str, path: str, body: Any = None, timeout_s: int = 60, kind: str = ""
-    ) -> bytes:
+    def call(self, method: str, path: str, body: Any = None, timeout_s: int = 60) -> bytes:
         """Answers one call."""
 
         # Split the address the way Docker does
@@ -209,11 +207,32 @@ class FakeContents(Contents):
 
     def _trivy(self, copy: Path, found: Path) -> list[str]:
         # No secrets unless a test asks for them
+        (found / "trivy.cdx.json").write_text("{}")
         return []
 
-    def _grype(self, copy: Path, found: Path) -> None:
+    def _syft(self, copy: Path, found: Path) -> None:
         # Nothing to write
         return None
+
+    def _readers(self) -> dict[str, str]:
+        # No program is installed for the tests
+        return {"form": "test"}
+
+
+class FakeProvider:
+    """The adapter of the tests. It keeps the same contract as Docker and Portainer."""
+
+    def __init__(self, api: FakeDocker) -> None:
+        """Works on a server in memory."""
+
+        # Nothing leaves the test
+        self.api = api
+
+    def deploy(self, _stack: str, containers: list[Container], image_ids: dict[str, str]) -> None:
+        """Replaces the containers with the code that every provider shares."""
+
+        # The fake server keeps the result
+        Replacer(self.api).replace(containers, image_ids)
 
 
 class FakeNotifier(Notifier):
@@ -263,7 +282,7 @@ class World:
             contents=contents,
             scanner=scanner,
             servers={"local": server},
-            deployers={"local": Recreate(server)},
+            providers={"local": FakeProvider(self.docker)},
             digest=self._digest,
             remote=self._remote,
         )

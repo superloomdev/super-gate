@@ -41,8 +41,9 @@ def rows(app: App) -> tuple[list[Row], list[str]]:
             silent.append(f"{name} did not answer: {exc}")
             continue
         for container in sorted(containers, key=lambda row: (row.stack, row.name)):
-            rule, never = app.rule(container), manual.why_never(app, container)
+            rule, never = app.rule(container), manual.why_never(container)
             state, detail = _state(app, name, container, rule, never)
+            counts, complete = _scanned(app, container.image_id)
             found.append(
                 {
                     "server": name,
@@ -57,7 +58,8 @@ def rows(app: App) -> tuple[list[Row], list[str]]:
                     "state": state,
                     "detail": detail,
                     "healthy": container.is_well,
-                    "vulnerabilities": _counts(app, container.image_id),
+                    "vulnerabilities": counts,
+                    "scan_complete": complete,
                     "last_update": last.get((name, container.name)),
                 }
             )
@@ -83,7 +85,7 @@ def text(found: list[Row], silent: list[str]) -> str:
                 f"- {row['app']}{stack}: {state}{detail}.{sick}",
                 f"  - {_what(row)}",
                 f"  - Rule: {row['mode']}, because: {row['why']}",
-                f"  - Vulnerabilities: {_spoken(row['vulnerabilities'])}. {_update(row)}",
+                f"  - Vulnerabilities: {_spoken(row)}. {_update(row)}",
             ]
         lines.append("")
     return "\n".join([*lines, *silent]).rstrip() + "\n"
@@ -156,13 +158,13 @@ def _version(app: App, image_id: str) -> str:
         return ""
 
 
-def _counts(app: App, image_id: str) -> dict[str, int] | None:
-    # The newest report of this version
+def _scanned(app: App, image_id: str) -> tuple[dict[str, int] | None, bool]:
+    # The newest report of this version, and whether every scanner answered
     try:
         report = json.loads(app.scanner.report_path(image_id).read_text(encoding="utf-8"))
-        return dict(report["counts"])
+        return dict(report["counts"]), bool(report.get("complete", True))
     except (OSError, ValueError, KeyError):
-        return None
+        return None, False
 
 
 def _numbers(here: list[Row]) -> str:
@@ -179,12 +181,14 @@ def _what(row: Row) -> str:
     return ", ".join(part for part in parts if part)
 
 
-def _spoken(counts: dict[str, int] | None) -> str:
+def _spoken(row: Row) -> str:
     # What nobody has to look at is left out
+    counts = row["vulnerabilities"]
     if counts is None:
         return "not scanned yet"
-    shown = ((v, k.replace("_", " ")) for k, v in counts.items() if v and k != "ignored")
-    return ", ".join(f"{v} {k}" for v, k in shown) or "none that count"
+    shown = ((v, k.replace("_", " ")) for k, v in counts.items() if v and k != "false_alarms")
+    text = ", ".join(f"{v} {k}" for v, k in shown) or "none that count"
+    return text if row["scan_complete"] else f"{text}, but a scanner gave no answer"
 
 
 def _update(row: Row) -> str:

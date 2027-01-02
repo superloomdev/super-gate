@@ -1,7 +1,8 @@
-"""Reads an image once and keeps the list of what is inside.
+"""Reads an image once and keeps the lists of what is inside.
 
-An image never changes, so one reading is enough. Later scans compare the
-list with the newest flaw databases and need neither the image nor a download.
+An image never changes, so one reading is enough until a reader gets a newer
+version. Later scans compare the lists with the newest flaw databases and need
+neither the image nor a download.
 """
 
 
@@ -19,8 +20,7 @@ from typing import Any
 
 from super_gate import registry
 from super_gate.runner import ToolError, run
-from super_gate.scan import pieces
-from super_gate.scan.grype import NO_UPDATE
+from super_gate.scan import grype, pieces, programs, releases, trivy
 from super_gate.scan.remote import Source
 from super_gate.settings import Settings
 
@@ -31,6 +31,16 @@ from super_gate.settings import Settings
 NEED_PATH = ("pkg:pypi/", "pkg:npm/", "pkg:gem/")
 READ_IMAGE = ["trivy", "image", "--scanners", "vuln,secret", "--list-all-pkgs"]
 READ_IMAGE += ["--format", "json", "--cache-backend", "memory", "--quiet", "--skip-db-update"]
+
+# With the names of the functions, Grype can see that the code of a flaw is not in a program
+SYFT = {
+    "SYFT_CHECK_FOR_APP_UPDATE": "false",
+    "SYFT_GOLANG_CAPTURE_SYMBOLS": "all",
+    "SYFT_FILE_METADATA_SELECTION": "none",
+}
+
+# A new number lets every image be read again
+FORM = "2"
 
 
 class Contents:
@@ -45,6 +55,7 @@ class Contents:
         self._scanners = settings.scanners
         self._may_change = settings.mode == "update"
         self._fetch: pieces.Fetch = registry.piece
+        self._versions: dict[str, str] = {}
         self.folder = settings.data_dir / "contents"
         self._work = settings.data_dir / "tmp"
         for folder in (self.folder, self._work):
@@ -70,8 +81,9 @@ class Contents:
         """
 
         # Mark it as used, because unused lists are deleted
-        if (self.path(image_id) / "facts.json").exists():
-            (self.path(image_id) / "facts.json").touch()
+        facts_file, readers = self.path(image_id) / "facts.json", self._readers()
+        if facts_file.exists() and self.facts(image_id).get("readers") == readers:
+            facts_file.touch()
             return False
 
         # Copy, read, delete the copy
@@ -83,8 +95,10 @@ class Contents:
             found.mkdir()
             secrets = self._trivy(copy, found)
             if "grype" in self._scanners:
-                self._grype(copy, found)
-            facts = {**_facts(source, image, image_id, secrets), "read_from": read_from}
+                self._syft(copy, found)
+            facts = _facts(source, image, image_id, secrets)
+            facts |= {"read_from": read_from, "readers": readers}
+            facts["releases"] = releases.find(found / trivy.PACKAGES)
             (found / "facts.json").write_text(json.dumps(facts, indent=1), encoding="utf-8")
             shutil.rmtree(self.path(image_id), ignore_errors=True)
             found.rename(self.path(image_id))
@@ -147,7 +161,7 @@ class Contents:
             raise ToolError(f"trivy could not read the image: {done.err.strip()[-300:]}")
 
         # Keep the package list in the form that all scanners read
-        packages = found / "trivy.cdx.json"
+        packages = found / trivy.PACKAGES
         convert = ["trivy", "convert", "--format", "cyclonedx", "--output", str(packages)]
         done = run([*convert, str(full)], self._limit_s)
         if done.code != 0:
@@ -157,16 +171,24 @@ class Contents:
         _write_installed(packages, found / "osv.cdx.json")
         return secrets
 
-    def _grype(self, copy: Path, found: Path) -> None:
-        # Grype finds other packages than Trivy, so it makes a list of its own
-        packages = found / "grype.cdx.json"
+    def _syft(self, copy: Path, found: Path) -> None:
+        # Grype finds other packages than Trivy, so it gets a list of its own
+        packages = found / grype.PACKAGES
         done = run(
-            ["grype", f"docker-archive:{copy}", "-o", f"cyclonedx-json={packages}", "--quiet"],
+            ["syft", "scan", f"docker-archive:{copy}", "-o", f"syft-json={packages}", "--quiet"],
             self._limit_s,
-            NO_UPDATE,
+            SYFT,
         )
-        if not packages.exists() or not packages.stat().st_size:
-            raise ToolError(f"grype could not read the image: {done.err.strip()[-300:]}")
+        if done.code != 0 or not packages.exists() or not packages.stat().st_size:
+            raise ToolError(f"syft could not read the image: {done.err.strip()[-300:]}")
+        _write_without_functions(packages, found / grype.WITHOUT_FUNCTIONS)
+
+    def _readers(self) -> dict[str, str]:
+        # A newer reader finds more, so its version stands beside each list
+        if not self._versions:
+            names = ("trivy", "syft") if "grype" in self._scanners else ("trivy",)
+            self._versions = {"form": FORM, **{name: programs.version(name) for name in names}}
+        return self._versions
 
 
 # === Public API ===
@@ -246,4 +268,16 @@ def _write_installed(source: Path, target: Path) -> None:
         for row in document.get("dependencies") or []
         if row.get("ref") in kept
     ]
+    target.write_text(json.dumps(document), encoding="utf-8")
+
+
+def _write_without_functions(source: Path, target: Path) -> None:
+    # Only Go programs have the names, so an image without one needs no second list
+    document = json.loads(source.read_text(encoding="utf-8"))
+    parts = [part for part in document.get("artifacts") or [] if part.get("type") == "go-module"]
+    if not any((part.get("metadata") or {}).pop("symbols", None) for part in parts):
+        return
+    for part in parts:
+        (part.get("metadata") or {}).pop("symbols", None)
+    document |= {"artifacts": parts, "artifactRelationships": [], "files": []}
     target.write_text(json.dumps(document), encoding="utf-8")

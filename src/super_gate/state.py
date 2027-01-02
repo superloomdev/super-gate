@@ -20,7 +20,6 @@ PARTS = (
     "first_seen",
     "previous",
     "known",
-    "builds",
     "errors",
     "available",
     "judged",

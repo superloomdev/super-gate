@@ -88,6 +88,17 @@ class Server:
         answer = self.api.call("GET", f"/images/{quote(ref, safe='/:@')}/json")
         return dict(json.loads(answer))
 
+    def part(self, image_id: str, platform: dict[str, Any]) -> str:
+        """Returns the digest of an image for one processor. Empty with the older image store."""
+
+        # The newer store keeps an image as a list of images, one for each processor
+        answer = self.api.call("GET", f"/images/{image_id}/json?manifests=1")
+        for row in json.loads(answer).get("Manifests") or []:
+            about = (row.get("Descriptor") or {}).get("platform") or {}
+            if row.get("Kind") == "image" and row.get("Available") and about == platform:
+                return str(row["ID"])
+        return ""
+
     def steps(self, image_id: str) -> list[str]:
         """Returns the build steps of an image, oldest first."""
 

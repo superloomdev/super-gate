@@ -5,6 +5,10 @@ the image of Super Gate against them. It never talks to the Docker of this
 machine about other containers, and deletes everything at the end.
 
     python3 scripts/test-docker.py super-gate:dev
+    python3 scripts/test-docker.py super-gate:dev --older-store
+
+Docker has two kinds of image store, and they behave differently. The second line
+uses the older one.
 """
 
 
@@ -14,254 +18,49 @@ from __future__ import annotations
 
 import json
 import secrets
-import shutil
-import subprocess
 import sys
-import tempfile
 import time
 from collections.abc import Callable
-from pathlib import Path
-from typing import Any
+
+from bench import DIND, HOST, PORTAINER, PROXY, READING, RUN, Bench, docker, names, same, wait
 
 # === Types ===
 
-LABEL = "super-gate-test"
-NET, SUBNET = "sgt-net", "198.18.250.0/24"
-DIND, REGISTRY, PROXY = "sgt-docker", "sgt-registry", "sgt-proxy"
-PORTAINER, TOOLS = "sgt-portainer", "sgt-tools"
-DATA, RUN = "sgt-data", "sgt-run"
-HOST, MAKER = "registry.test", "maker.test"
-READING = r"(/v1\.[0-9]+)?/(containers/json|containers/[a-f0-9]+/json|images/.+/(json|history|get))"
-Event = dict[str, Any]
-
-
-class Bench:
-    """The throwaway servers and the program under test."""
-
-    def __init__(self, image: str) -> None:
-        """Remembers the image. Nothing is started yet."""
-
-        # The folder holds the certificate of the registry
-        self.image = image
-        self.folder = Path(tempfile.mkdtemp(prefix="super-gate-test-"))
-        self.folder.chmod(0o755)
-        self.problems: list[str] = []
-
-    def start(self) -> None:
-        """Starts the network, the registry and the throwaway Docker."""
-
-        # A certificate for the registry, added to those that this machine trusts
-        folder, names = self.folder, f"subjectAltName=DNS:{HOST},DNS:{MAKER}"
-        run(
-            *("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2"),
-            *("-subj", f"/CN={HOST}", "-addext", names),
-            *("-keyout", f"{folder}/key.pem", "-out", f"{folder}/cert.pem"),
-        )
-        own = (folder / "cert.pem").read_text()
-        trusted = Path("/etc/ssl/certs/ca-certificates.crt").read_text()
-        (folder / "all.pem").write_text(f"{trusted}\n{own}")
-        for name in (HOST, MAKER):
-            (folder / "certs.d" / name).mkdir(parents=True)
-            (folder / "certs.d" / name / "ca.crt").write_text(own)
-        (folder / "key.pem").chmod(0o644)
-
-        # The network has an address range of its own
-        docker("network", "create", "--label", LABEL, "--subnet", SUBNET, NET)
-        for volume in (DATA, RUN):
-            docker("volume", "create", "--label", LABEL, volume)
-        self._run(
-            *(
-                REGISTRY,
-                "--network-alias",
-                HOST,
-                "--network-alias",
-                MAKER,
-                "-v",
-                f"{folder}:/certs:ro",
-            ),
-            *("-e", "REGISTRY_HTTP_ADDR=0.0.0.0:443"),
-            *("-e", "REGISTRY_HTTP_TLS_CERTIFICATE=/certs/cert.pem"),
-            *("-e", "REGISTRY_HTTP_TLS_KEY=/certs/key.pem", "registry:2"),
-        )
-        self._run(
-            *(DIND, "--privileged", "-e", "DOCKER_TLS_CERTDIR=", "-v", f"{RUN}:/var/run"),
-            *("-v", f"{folder}/certs.d:/etc/docker/certs.d:ro", "docker:dind"),
-        )
-        self._run(TOOLS, "--entrypoint", "sleep", self.image, "7200")
-        wait("the throwaway Docker", lambda: "Server" in self.inside("info"))
-
-    def stop(self) -> list[str]:
-        """Deletes everything and returns what is still there."""
-
-        # Names come from the label, so that nothing else can be hit
-        mine = ("--filter", f"label={LABEL}", "-q")
-        for numbers, words in (
-            (docker("ps", "-a", *mine).split(), ("rm", "-f", "-v")),
-            (docker("volume", "ls", *mine).split(), ("volume", "rm", "-f")),
-            (docker("network", "ls", *mine).split(), ("network", "rm")),
-        ):
-            if numbers:
-                docker(*words, *numbers, check=False)
-        shutil.rmtree(self.folder, ignore_errors=True)
-        kinds = (("ps", "-a"), ("volume", "ls"), ("network", "ls"))
-        return [line for kind in kinds for line in docker(*kind, *mine).split()]
-
-    def inside(self, *words: str, text: str = "", check: bool = True) -> str:
-        """Runs a command of Docker on the throwaway server."""
-
-        # The program docker is part of that image
-        return docker("exec", "-i", DIND, "docker", *words, text=text, check=check)
-
-    def publish(self, name: str, version: str, *tags: str, extra: str = "", start: str = "") -> str:
-        """Builds an image, puts it into the registry under some tags, and returns its id."""
-
-        # The makers use another name of the registry, so the images of the server do not change.
-        # STOPSIGNAL saves half a minute for each stop
-        lines = [
-            "FROM alpine:3.22",
-            f"LABEL org.opencontainers.image.version={version}",
-            f"RUN echo {version} > /version",
-            "STOPSIGNAL SIGKILL",
-            extra,
-            start or 'ENTRYPOINT ["sleep"]',
-            'CMD ["86400"]',
-        ]
-        full = f"{MAKER}/{name}"
-        self.inside("build", "-q", "-t", f"{full}:build", "-", text="\n".join(lines))
-        number = self.inside("image", "inspect", f"{full}:build", "--format", "{{.Id}}").strip()
-        for tag in tags:
-            self.inside("tag", f"{full}:build", f"{full}:{tag}")
-            self.inside("push", "-q", f"{full}:{tag}")
-            self.inside("rmi", f"{full}:{tag}")
-        self.inside("rmi", "-f", f"{full}:build")
-        return number
-
-    def app(self, name: str, image: str, *options: str) -> None:
-        """Starts an app on the throwaway server."""
-
-        # A download makes sure that it has the digest of the registry
-        self.inside("pull", "-q", f"{HOST}/{image}")
-        self.inside("run", "-d", "--name", name, *options, f"{HOST}/{image}")
-
-    def version(self, name: str) -> str:
-        """Returns the version that an app runs now."""
-
-        # Written into the image when it was built
-        return self.inside("exec", name, "cat", "/version", check=False).strip()
-
-    def clear(self) -> None:
-        """Deletes all apps of the throwaway server."""
-
-        # Images stay, because layers save time
-        numbers = self.inside("ps", "-aq").split()
-        if numbers:
-            self.inside("rm", "-f", "-v", *numbers)
-
-    def gate(self, *words: str, **env: str) -> list[Event]:
-        """Runs one command of Super Gate and returns the events that it wrote."""
-
-        # Short times, because nothing here is slow
-        base = {
-            "DOCKER_HOST": f"tcp://{DIND}:2375",
-            "SERVER_NAME": "test",
-            "LOG_FORMAT": "json",
-            "MIN_AGE": "0",
-            "MIN_FREE_SPACE": "0",
-            "STABLE_PERIOD": "5s",
-            "HEALTH_TIMEOUT": "40s",
-            "SSL_CERT_FILE": "/certs/all.pem",
-        }
-        options = [part for row in {**base, **env}.items() for part in ("-e", "=".join(row))]
-        mounts = ("-v", f"{DATA}:/data", "-v", f"{self.folder}:/certs:ro")
-        out = docker(
-            *("run", "--rm", "--label", LABEL, "--network", NET, *mounts, *options),
-            *(self.image, *words),
-            check=False,
-        )
-        events = [json.loads(line) for line in out.splitlines() if line.startswith("{")]
-        self.problems = [row["message"] for row in events if row["level"] != "info"]
-        return events
-
-    def api(self, method: str, path: str, body: Any = None, token: str = "", form: str = "") -> Any:
-        """Calls Portainer from inside the test network."""
-
-        # The image of Super Gate has Python, so no other program is needed
-        order = json.dumps([method, f"http://{PORTAINER}:9000/api{path}", body, token, form])
-        answer = docker("exec", "-i", TOOLS, "python3", "-c", CALL, text=order)
-        return json.loads(answer or "null")
-
-    def _run(self, name: str, *words: str) -> None:
-        # Every container has the label, so that the end finds it
-        docker("run", "-d", "--name", name, "--label", LABEL, "--network", NET, *words)
-
-
-CALL = """
-import json, sys, urllib.request
-method, url, body, token, form = json.load(sys.stdin)
-data = form.encode() if form else None if body is None else json.dumps(body).encode()
-kind = "application/x-www-form-urlencoded" if form else "application/json"
-request = urllib.request.Request(url, data, {"Content-Type": kind}, method=method)
-if token:
-    request.add_header("Authorization" if "." in token else "X-API-Key",
-                       ("Bearer " if "." in token else "") + token)
-try:
-    sys.stdout.write(urllib.request.urlopen(request, timeout=120).read().decode())
-except urllib.error.HTTPError as exc:
-    sys.exit(f"{method} {url}: {exc.code} {exc.read()[:300]}")
+COMPOSE = f"""
+services:
+  front:
+    image: {HOST}/team/front:1
+    environment:
+      COLOR: blue
+    labels:
+      mine: "yes"
+    ports:
+      - "8080:80"
+    networks:
+      web:
+        aliases: [shop]
+    depends_on: [back]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    mem_limit: 64m
+  back:
+    image: {HOST}/team/back:1
+    networks: [web]
+    volumes:
+      - keep:/keep
+      - /anonymous
+    healthcheck:
+      test: ["CMD", "true"]
+      interval: 2s
+networks:
+  web:
+volumes:
+  keep:
 """
 
 
 # === Public API ===
-
-
-def run(*command: str, text: str = "", check: bool = True) -> str:
-    """Runs a program and returns what it prints."""
-
-    # The problem of a program stands on its second output
-    done = subprocess.run(command, input=text, capture_output=True, text=True, check=False)
-    if check and done.returncode:
-        raise RuntimeError(
-            f"{' '.join(command[:6])}: {(done.stderr or done.stdout).strip()[-600:]}"
-        )
-    return done.stdout if check or not done.returncode else done.stdout or ""
-
-
-def docker(*words: str, text: str = "", check: bool = True) -> str:
-    """Runs a command of Docker on this machine."""
-
-    # Only containers of this test are named anywhere
-    return run("docker", *words, text=text, check=check)
-
-
-def wait(what: str, ready: Callable[[], bool], limit_s: int = 90) -> None:
-    """Waits until something is ready."""
-
-    # A throwaway server needs some seconds
-    end = time.monotonic() + limit_s
-    while time.monotonic() < end:
-        try:
-            if ready():
-                return
-        except RuntimeError:
-            pass
-        time.sleep(2)
-    raise RuntimeError(f"{what} did not start")
-
-
-def same(what: str, found: object, wanted: object) -> None:
-    """Ends a case when two things are different."""
-
-    # The text says which step it was
-    if found != wanted:
-        raise AssertionError(f"{what}: found {found!r}, wanted {wanted!r}")
-
-
-def names(events: list[Event], event: str) -> list[str]:
-    """Returns the images of all events of one kind."""
-
-    # Without the name of the registry
-    found = (str(row["data"].get("image", "")) for row in events if row["event"] == event)
-    return sorted(name.removeprefix(f"{HOST}/") for name in found)
 
 
 def good_update(bench: Bench) -> None:
@@ -371,6 +170,41 @@ def group(bench: Bench) -> None:
     same("both", (bench.version("web"), bench.version("worker")), ("1.2", "1.2"))
 
 
+def compose_project(bench: Bench) -> None:
+    """After an update, Docker Compose sees its own project and has nothing to do."""
+
+    # Options of many kinds, because Compose compares all of them
+    for name in ("front", "back"):
+        bench.publish(f"team/{name}", "1.0", "1")
+    docker(
+        "exec", "-i", DIND, "sh", "-c", "mkdir -p /shop && cat > /shop/compose.yml", text=COMPOSE
+    )
+    compose = ("compose", "-f", "/shop/compose.yml")
+    bench.inside(*compose, "up", "-d", "--wait")
+    places = ("/keep/file", "/anonymous/file")
+    for place in places:
+        bench.inside("exec", "shop-back-1", "sh", "-c", f"echo data > {place}")
+    for name in ("front", "back"):
+        bench.publish(f"team/{name}", "1.1", "1")
+    events = bench.gate("check")
+    same("installed", names(events, "update.installed"), ["team/back:1", "team/front:1"])
+    versions = [bench.version(name) for name in ("shop-front-1", "shop-back-1")]
+    same("versions", versions, ["1.1", "1.1"])
+
+    # The volume without a name is the one that gets lost most easily
+    data = [bench.inside("exec", "shop-back-1", "cat", place).strip() for place in places]
+    same("data", data, ["data", "data"])
+
+    # Compose must not make a single container again, and must know all of them
+    form = (*compose, "ps", "-q", "--no-trunc")
+    before = sorted(bench.inside(*form).split())
+    bench.inside(*compose, "up", "-d", "--wait")
+    same("nothing to do", sorted(bench.inside(*form).split()), before)
+    same("two containers", len(before), 2)
+    bench.inside(*compose, "down", "-v")
+    same("nothing left", bench.inside("ps", "-aq").split(), [])
+
+
 def only_reading(bench: Bench) -> None:
     """notify works behind a proxy that allows reading only, and leaves no trace."""
 
@@ -378,7 +212,7 @@ def only_reading(bench: Bench) -> None:
     bench.publish("team/quiet", "1.0", "1")
     bench.app("quiet", "team/quiet:1")
     bench.publish("team/quiet", "1.1", "1")
-    bench._run(
+    bench.start_one(
         *(PROXY, "--user", "0", "-v", f"{RUN}:/run/docker:ro", "wollomatic/socket-proxy:1"),
         *("-socketpath=/run/docker/docker.sock", "-listenip=0.0.0.0", "-allowfrom=0.0.0.0/0"),
         f"-allowGET={READING}",
@@ -395,7 +229,7 @@ def only_reading(bench: Bench) -> None:
         return sorted([*rows.splitlines(), *images.splitlines()])
 
     before = look()
-    env = {"MODE": "notify", "DOCKER_HOST": f"tcp://{PROXY}:2375", "MIN_FREE_SPACE": "1GB"}
+    env = {"MODE": "notify", "PROVIDER_ADDRESS": f"tcp://{PROXY}:2375", "MIN_FREE_SPACE": "1GB"}
     events = bench.gate("check", **env)
     same("told", names(events, "update.available"), ["team/quiet:1"])
     same("errors", [row["message"] for row in events if row["level"] == "error"], [])
@@ -413,7 +247,7 @@ def portainer_stack(bench: Bench) -> None:
     # A Portainer with a password that nobody ever sees
     password = secrets.token_urlsafe(24)
     (bench.folder / "password").write_text(password)
-    bench._run(
+    bench.start_one(
         *(PORTAINER, "-v", f"{bench.folder}:/certs:ro", "portainer/portainer-ce:lts"),
         *("--http-enabled", "--admin-password-file", "/certs/password"),
     )
@@ -434,9 +268,10 @@ def portainer_stack(bench: Bench) -> None:
     )
     bench.publish("team/stacked", "1.1", "1")
     env = {
-        "PORTAINER_URL": f"http://{PORTAINER}:9000",
-        "PORTAINER_TOKEN": key,
-        "PORTAINER_ENDPOINT_ID": str(endpoint),
+        "PROVIDER": "portainer",
+        "PROVIDER_ADDRESS": f"http://{PORTAINER}:9000",
+        "PROVIDER_KEY": key,
+        "PROVIDER_ENDPOINT_ID": str(endpoint),
     }
     events = bench.gate("check", **env)
     same("installed", names(events, "update.installed"), ["team/stacked:1"])
@@ -453,6 +288,7 @@ CASES: tuple[Callable[[Bench], None], ...] = (
     sick_update,
     foreign_start,
     group,
+    compose_project,
     only_reading,
     portainer_stack,
 )
@@ -462,8 +298,9 @@ def main(arguments: list[str]) -> int:
     """Runs all cases, or those that are named. Returns 1 when one fails or something is left."""
 
     # The image must exist on this machine
-    image, chosen = arguments[0], arguments[1:]
-    bench, failed = Bench(image), 0
+    older = "--older-store" in arguments
+    image, *chosen = [word for word in arguments if word != "--older-store"]
+    bench, failed = Bench(image, older), 0
     try:
         bench.start()
         for case in CASES:

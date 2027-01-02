@@ -1,4 +1,4 @@
-"""Puts a downloaded version to work: a new stack deployment, or a new container."""
+"""Replaces a container by one with the same options and a new image, as Watchtower does."""
 
 
 # === Imports ===
@@ -6,9 +6,7 @@
 from __future__ import annotations
 
 import json
-import time
-from collections.abc import Callable
-from typing import Any, Protocol
+from typing import Any
 from urllib.parse import quote
 
 from super_gate.docker.client import Api, DockerError
@@ -16,27 +14,19 @@ from super_gate.docker.server import Container, Server
 
 # === Types ===
 
-_DONE, _WORKING, _FAILED = 1, 3, 4
+COMPOSE_IMAGE = "com.docker.compose.image"
 
 
-class Deployer(Protocol):
-    """One way to start the new version."""
+class Replacer:
+    """Every provider uses it for a container that stands alone."""
 
-    def deploy(self, stack: str, containers: list[Container], image_ids: dict[str, str]) -> None:
-        """Starts the containers again with the images that their tags name now."""
-        ...
+    def __init__(self, api: Api) -> None:
+        """Works on the server behind this API."""
 
+        # It needs nothing else, so it does not know which provider it works for
+        self._server = Server("", api)
 
-class Recreate:
-    """Replaces a container by one with the same options, as Watchtower does."""
-
-    def __init__(self, server: Server) -> None:
-        """Works on one server."""
-
-        # All calls go to this server
-        self._server = server
-
-    def deploy(self, stack: str, containers: list[Container], image_ids: dict[str, str]) -> None:
+    def replace(self, containers: list[Container], image_ids: dict[str, str]) -> None:
         """Replaces the containers one after the other."""
 
         # A container that lends its network to others would leave them without one
@@ -58,7 +48,8 @@ class Recreate:
         old = json.loads(api.call("GET", f"/containers/{container.id}/json"))
         if (old.get("HostConfig") or {}).get("AutoRemove"):
             raise DockerError(f"{container.name} deletes itself when it stops (--rm)")
-        body = new_container(old, self._server.image(old["Image"]), container.image, image_id)
+        body = new_container(old, self._server.image(old["Image"]), container.image)
+        body["Labels"] |= self._compose_label(old, image_id)
 
         # The old container keeps its data and gets another name until the new one runs
         parked = f"{container.name}-before-update"
@@ -76,6 +67,18 @@ class Recreate:
         # The new one runs, so the old one can go. Its volumes stay
         api.call("DELETE", f"/containers/{container.id}?force=1", timeout_s=120)
 
+    def _compose_label(self, old: dict[str, Any], image_id: str) -> dict[str, str]:
+        # Docker Compose compares this label at its next start, and makes the container again when
+        # it is another one. Some versions write the id of the image, others the digest of the
+        # part for this processor. So write the same kind as before
+        before = ((old["Config"].get("Labels") or {}).get(COMPOSE_IMAGE)) or ""
+        part = old.get("ImageManifestDescriptor") or {}
+        if not before:
+            return {}
+        if before == old["Image"] or not part:
+            return {COMPOSE_IMAGE: image_id}
+        return {COMPOSE_IMAGE: self._server.part(image_id, part.get("platform") or {}) or image_id}
+
     def _put_back(self, container: Container, new_id: str) -> None:
         # The new container never started, so no data was changed
         api = self._server.api
@@ -85,89 +88,10 @@ class Recreate:
         api.call("POST", f"/containers/{container.id}/start", timeout_s=120)
 
 
-class Portainer:
-    """Deploys the stack again with its own file, so that the stack stays the truth."""
-
-    def __init__(
-        self,
-        server: Server,
-        portainer: Api,
-        endpoint: int,
-        limit_s: int,
-        sleep: Callable[[float], None] = time.sleep,
-        clock: Callable[[], float] = time.monotonic,
-    ) -> None:
-        """Works on one environment of one Portainer."""
-
-        # A container without a stack is replaced directly
-        self._portainer = portainer
-        self._endpoint = endpoint
-        self._limit_s = limit_s
-        self._sleep = sleep
-        self._clock = clock
-        self._recreate = Recreate(server)
-
-    def deploy(self, stack: str, containers: list[Container], image_ids: dict[str, str]) -> None:
-        """Deploys the stack. Nothing is downloaded, because the images are already there."""
-
-        # A stack that Portainer does not know was started in another way
-        number = self._find(stack)
-        if number is None:
-            self._recreate.deploy(stack, containers, image_ids)
-            return
-
-        # Wait for a deployment that somebody else began
-        end = self._clock() + self._limit_s
-        before = self._wait(number, end, after=-1)
-        file = self._json("GET", f"/stacks/{number}/file")["StackFileContent"]
-
-        # The same file and the same variables. Portainer works on it in the background
-        body = {
-            "stackFileContent": file,
-            "env": before.get("Env") or [],
-            "prune": False,
-            "pullImage": False,
-        }
-        endpoint = before.get("EndpointId") or self._endpoint
-        path = f"/stacks/{number}?endpointId={endpoint}"
-        self._portainer.call("PUT", path, body, timeout_s=300)
-        self._wait(number, end, after=_last(before)[1])
-
-    def _wait(self, number: int, end: float, after: int) -> dict[str, Any]:
-        # Read the state until the newest deployment is over
-        while True:
-            detail = self._json("GET", f"/stacks/{number}")
-            status, moment, text = _last(detail)
-            busy = _WORKING in (detail.get("Status"), status)
-            if not busy and (moment > after or moment == after == 0):
-                break
-            if self._clock() > end:
-                raise DockerError("Portainer did not finish the deployment in time")
-            self._sleep(5)
-
-        # An old failure does not matter before our own deployment
-        if after >= 0 and _FAILED in (detail.get("Status"), status):
-            raise DockerError(f"Portainer could not deploy the stack: {text[:400]}")
-        return dict(detail)
-
-    def _find(self, stack: str) -> int | None:
-        # Two environments can have a stack of the same name
-        for row in self._json("GET", "/stacks"):
-            if row["Name"] == stack and row.get("EndpointId") in (None, self._endpoint):
-                return int(row["Id"])
-        return None
-
-    def _json(self, method: str, path: str) -> Any:
-        # Every answer of Portainer that is read here is JSON
-        return json.loads(self._portainer.call(method, path))
-
-
 # === Public API ===
 
 
-def new_container(
-    old: dict[str, Any], old_image: dict[str, Any], image: str, image_id: str
-) -> dict[str, Any]:
+def new_container(old: dict[str, Any], old_image: dict[str, Any], image: str) -> dict[str, Any]:
     """Builds the order for the new container from the old one.
 
     Docker mixes the options of the person with the defaults of the image.
@@ -198,13 +122,11 @@ def new_container(
         mine = config.get(key) or {}
         config[key] = {k: v for k, v in mine.items() if k not in base or base[k] != v}
 
-    # Docker Compose compares this label at its next start
-    if "com.docker.compose.image" in config["Labels"]:
-        config["Labels"]["com.docker.compose.image"] = image_id
-
     # Volumes without a name would be lost, so name them now
     host = dict(old["HostConfig"])
     host["Binds"] = [*(host.get("Binds") or []), *_nameless_volumes(old)]
+    if host.get("Mounts"):
+        host["Mounts"] = [_with_name(row, old) for row in host["Mounts"]]
     body = {**config, "Image": image, "HostConfig": host}
 
     # Networks. A container in the network of the host or of another one has none
@@ -231,6 +153,16 @@ def _nameless_volumes(old: dict[str, Any]) -> list[str]:
     ]
 
 
+def _with_name(row: dict[str, Any], old: dict[str, Any]) -> dict[str, Any]:
+    # Docker Compose asks for a volume without a name in this form. The container knows which one
+    # it got
+    if row.get("Type") != "volume" or row.get("Source"):
+        return row
+    found = (m for m in old.get("Mounts") or [] if m.get("Destination") == row.get("Target"))
+    name = next((m.get("Name") for m in found), None)
+    return {**row, "Source": name} if name else row
+
+
 def _networks(old: dict[str, Any]) -> dict[str, Any]:
     # Keep fixed addresses, other names and the order of the networks
     kept: dict[str, Any] = {}
@@ -245,9 +177,3 @@ def _networks(old: dict[str, Any]) -> dict[str, Any]:
         }
         kept[name] = {key: value for key, value in chosen.items() if value}
     return kept
-
-
-def _last(detail: dict[str, Any]) -> tuple[int, int, str]:
-    # Status, moment and text of the newest deployment
-    row = (detail.get("DeploymentStatus") or [{}])[-1]
-    return int(row.get("Status") or 0), int(row.get("Time") or 0), str(row.get("Message") or "")

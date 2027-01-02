@@ -8,8 +8,9 @@ Super Gate keeps your containers up to date and checks every new image before it
 is deployed. It scans the image with Trivy, Grype and OSV-Scanner, compares it
 with the version in production, and installs it only when it passes.
 
-It runs as a single container on each Docker host, with Docker itself or through
-Portainer.
+It runs as a single container on each Docker host. It deploys through Docker and
+Docker Compose, or through the stacks of Portainer. It never builds an
+image: for a vulnerability without a newer version, it reports and you decide.
 
 ## Why use it
 
@@ -62,6 +63,7 @@ services:
     restart: unless-stopped
     environment:
       - TZ=Europe/Berlin
+      - PROVIDER=docker # Or portainer, see Settings
       - MODE=notify # Reports only. Set it to update for automatic deployment
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
@@ -105,9 +107,14 @@ one covers vulnerabilities that the others can miss.
 
 | Scanner | Maintained by | What it adds |
 |---|---|---|
-| [Trivy](https://github.com/aquasecurity/trivy) | Aqua Security | package inventory, vulnerabilities, secrets, end of support of base systems |
+| [Trivy](https://github.com/aquasecurity/trivy) | Aqua Security | vulnerabilities, rated by whoever maintains the package, secrets, end of support of base systems |
 | [Grype](https://github.com/anchore/grype) | Anchore | a second vulnerability source, and known exploited vulnerabilities (CISA KEV) |
 | [OSV-Scanner](https://github.com/google/osv-scanner) | Google | vulnerabilities in libraries, and known malicious packages |
+
+[Syft](https://github.com/anchore/syft), also by Anchore, lists the packages for
+Grype. Every result is the one that the scanner gives when it runs alone, which a
+test checks before each release. When a scanner gives no answer, nothing is
+installed.
 
 OSV-Scanner sends package names and versions to `api.osv.dev`. If your policy
 does not allow that, set `SCANNERS=trivy,grype`.
@@ -127,9 +134,9 @@ does not allow that, set `SCANNERS=trivy,grype`.
 | You want to | Read |
 |---|---|
 | know how a decision is made | [How it works](docs/how-it-works.md) |
-| configure it | [Settings](docs/configuration.md), [False alarms](docs/rules.md) |
+| configure it | [Settings](docs/configuration.md), [False alarms and accepted risks](docs/rules.md) |
 | manage several servers | [Several servers](docs/servers.md) |
-| update images that you build | [Your own images](docs/builds.md) |
+| trust a number in the report | [How a result is made](docs/accuracy.md) |
 | use the log, or connect an AI agent | [The log](docs/logs.md) |
 | contribute | [CONTRIBUTING.md](CONTRIBUTING.md), [Architecture](docs/architecture.md) |
 

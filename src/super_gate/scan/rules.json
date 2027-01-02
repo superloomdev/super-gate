@@ -1,43 +1,57 @@
 [
   {
+    "kind": "false-alarm",
     "package": "linux-libc-dev|linux-headers.*|kernel-headers|linux-api-headers",
-    "why": "Header files of the kernel. A container uses the kernel of its server"
+    "why": "Header files of the kernel. A container uses the kernel of its server",
+    "source": "https://packages.debian.org/linux-libc-dev"
   },
   {
+    "kind": "false-alarm",
     "id": "CVE-2026-137199|GHSA-ghv9-86vm-4v8m",
-    "why": "Happens on Windows only"
+    "why": "Happens on Windows only",
+    "source": "https://security-tracker.debian.org/tracker/CVE-2026-137199"
   },
   {
+    "kind": "false-alarm",
     "id": "CVE-2026-123158",
     "system_not": "alpine.*|wolfi.*",
-    "why": "Happens with musl libc only. This image has glibc"
+    "why": "Happens with musl libc only. This image has glibc",
+    "source": "https://security-tracker.debian.org/tracker/CVE-2026-123158"
   },
   {
+    "kind": "false-alarm",
     "id": "CVE-2026-4738",
     "package": "zlib.*",
-    "why": "The flaw is in an extra of zlib (infback9) that is not part of this package"
+    "why": "The flaw is in the copy of zlib inside GDAL, in a part (infback9) that zlib itself does not build",
+    "source": "https://security-tracker.debian.org/tracker/CVE-2026-4738"
   },
   {
+    "kind": "false-alarm",
     "id": "CVE-2026-111497",
     "version": ".*nodesource.*",
-    "fixed_from": ["22.23.4", "24.22.1", "26.12.1"],
-    "why": "This Node.js version has the repair"
+    "fixed_from": [
+      "22.23.4",
+      "24.22.1",
+      "26.12.1"
+    ],
+    "why": "This Node.js version has the repair",
+    "source": "https://security-tracker.debian.org/tracker/CVE-2026-111497"
   },
   {
-    "path": ".*/gosu/?|gosu",
-    "why": "gosu changes the user at the start and ends. It opens no network connection"
-  },
-  {
+    "kind": "false-alarm",
     "package": "derby",
     "path": ".*org\\.jkiss\\.dbeaver.*",
-    "why": "A plug-in of DBeaver with a similar name. It is not Apache Derby"
+    "why": "A plug-in of DBeaver with a similar name. It is not Apache Derby",
+    "source": "https://github.com/dbeaver/dbeaver/tree/devel/plugins"
   },
   {
+    "kind": "false-alarm",
     "secret": ".*ssl-cert-snakeoil.*",
     "why": "A test certificate that Debian makes by itself"
   },
   {
+    "kind": "false-alarm",
     "secret": ".*/(site-packages|dist-packages|node_modules)/.*",
-    "why": "An example text in a library"
+    "why": "Part of a published library, so everybody has it already"
   }
 ]

@@ -12,12 +12,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from super_gate import policy, registry
-from super_gate.docker.client import docker_api, portainer_api
-from super_gate.docker.deploy import Deployer, Portainer, Recreate
+from super_gate import policy, providers, registry
 from super_gate.docker.server import Container, Server
 from super_gate.events import EventLog
 from super_gate.notify import Notifier
+from super_gate.providers.contract import Provider
 from super_gate.scan.contents import Contents
 from super_gate.scan.remote import RemoteImage
 from super_gate.scan.rules import Rules
@@ -41,7 +40,7 @@ class App:
     contents: Contents
     scanner: Scanner
     servers: dict[str, Server]
-    deployers: dict[str, Deployer]
+    providers: dict[str, Provider]
     digest: Callable[[str], str] = registry.digest
     remote: Callable[[str, str, dict[str, Any]], RemoteImage] = RemoteImage
     own_id: str = ""
@@ -79,18 +78,10 @@ def build(settings: Settings) -> App:
     # The log comes first, because the other parts write to it
     log = EventLog(settings.data_dir / "logs", settings.log_format, settings.log_keep_days)
     contents = Contents(settings)
-    servers: dict[str, Server] = {}
-    deployers: dict[str, Deployer] = {}
 
-    # Portainer keeps the stacks, so it deploys them. Otherwise the container is replaced
-    for row in settings.servers:
-        server = Server(row.name, docker_api(row))
-        servers[row.name] = server
-        if row.portainer_url:
-            limit = settings.health_timeout_s
-            deployers[row.name] = Portainer(server, portainer_api(row), row.endpoint, limit)
-        else:
-            deployers[row.name] = Recreate(server)
+    # From here on, nobody knows which provider it is
+    limit = settings.health_timeout_s
+    ways = {row.name: providers.connect(row, limit) for row in settings.servers}
     return App(
         settings=settings,
         log=log,
@@ -100,7 +91,7 @@ def build(settings: Settings) -> App:
         ),
         contents=contents,
         scanner=Scanner(settings, contents, Rules(settings.rules_file)),
-        servers=servers,
-        deployers=deployers,
+        servers={name: Server(name, way.api) for name, way in ways.items()},
+        providers=ways,
         own_id=os.uname().nodename if len(os.uname().nodename) == 12 else "",
     )

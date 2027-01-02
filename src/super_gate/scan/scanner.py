@@ -10,13 +10,14 @@ import json
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import replace
+from functools import partial
 from pathlib import Path
 
-from super_gate.runner import ToolError, run
-from super_gate.scan import grype, osv, trivy
+from super_gate.runner import ToolError
+from super_gate.scan import grype, osv, programs, trivy
 from super_gate.scan.contents import Contents
-from super_gate.scan.findings import Finding, Report, ToolAnswer, one_number_each
+from super_gate.scan.findings import FALSE_ALARM, Finding, Report, SetAside, ToolAnswer
+from super_gate.scan.join import join
 from super_gate.scan.rules import Rules
 from super_gate.settings import Settings
 
@@ -27,6 +28,10 @@ DATABASES: dict[str, Callable[[int], None]] = {"trivy": trivy.refresh, "grype": 
 FRESH_S = 4 * 3600
 DATABASE_LIMIT_S = 1800
 TOOLS: dict[str, Tool] = {"trivy": trivy.scan, "grype": grype.scan, "osv": osv.scan}
+NOT_THERE = "The code of the flaw is not in this program. Grype compared the functions inside it"
+
+# A service can be away for a moment
+AGAIN_AFTER_S = 10
 
 
 class Scanner:
@@ -48,6 +53,8 @@ class Scanner:
         self._tools = {name: (tools or TOOLS)[name] for name in settings.scanners}
         self._databases = {} if tools else {n: DATABASES[n] for n in self._tools if n in DATABASES}
         self._refreshed = 0.0
+        self._programs: dict[str, dict[str, str]] = {}
+        self._has_programs = tools is None
         self._trivy_lock = threading.Lock()
         self.folder = settings.data_dir / "reports"
         self.folder.mkdir(parents=True, exist_ok=True)
@@ -62,34 +69,48 @@ class Scanner:
     def refresh(self) -> list[str]:
         """Gets the newest flaw databases. Returns the problems."""
 
-        # An old database is better than no scan, so a problem is told and does not stop anything
+        # The database of yesterday still works, so a problem is told and does not stop anything
         problems = []
         for update in self._databases.values():
             try:
-                update(DATABASE_LIMIT_S)
+                _twice(partial(update, DATABASE_LIMIT_S))
             except ToolError as exc:
                 problems.append(str(exc))
+        self._programs = {}
         if not problems:
             self._refreshed = time.time()
         return problems
 
+    def programs(self) -> dict[str, dict[str, str]]:
+        """Returns the version of each scanner and the age of its database."""
+
+        # They change only when a database is renewed
+        if not self._programs and self._has_programs:
+            self._programs = {
+                name: {"version": programs.version(name), "database": programs.database(name)}
+                for name in self._tools
+            }
+        return self._programs
+
     def scan(self, image: str, image_id: str) -> Report:
         """Scans one version that was read before. Writes the report file."""
 
-        # Trivy must work. The others are second opinions
+        # Without Trivy there is no answer. Any other gap stands in the report, and who reads it
+        # must not decide with it
         folder = self._contents.path(image_id)
         answers = [self._ask(name, folder, image_id) for name in self._tools]
         first = answers[0]
         if first.error:
             raise ToolError(first.error)
 
-        # Take the false alarms out, but keep them with their reason
+        # Take out what does not count, but keep it with its reason
+        found, absent = join(answers)
+        aside = [SetAside(finding, FALSE_ALARM, NOT_THERE) for finding in absent]
         real: list[Finding] = []
-        ignored: list[tuple[Finding, str]] = []
-        for finding in _same_place(one_number_each([f for a in answers for f in a.findings])):
-            why = self._rules.why_ignored(finding, image, first.system)
-            if why:
-                ignored.append((finding, why))
+        for finding in found:
+            row = self._rules.set_aside(finding, image, first.system)
+            if row:
+                aside.append(row)
             else:
                 real.append(finding)
 
@@ -102,10 +123,10 @@ class Scanner:
             system=first.system,
             end_of_life=first.end_of_life,
             findings=real,
-            ignored=ignored,
+            set_aside=aside,
             secrets=[secret for secret, why in reasons.items() if not why],
             ignored_secrets=[(secret, why) for secret, why in reasons.items() if why],
-            tools={answer.tool: _summary(answer) for answer in answers},
+            tools={a.tool: {**_summary(a), **self.programs().get(a.tool, {})} for a in answers},
             seconds=round(sum(answer.seconds for answer in answers), 1),
         )
         text = json.dumps(report.as_dict(), indent=1)
@@ -128,13 +149,14 @@ class Scanner:
                 path.unlink(missing_ok=True)
 
     def _ask(self, name: str, folder: Path, image_id: str) -> ToolAnswer:
-        # A second opinion that fails is noted and does not stop the scan
+        # An old database does not know the newest flaws
+        made = self.programs().get(name, {}).get("database", programs.LIVE)
+        if programs.is_too_old(made):
+            return ToolAnswer(name, error=f"{name}: its database is too old: {made or 'no date'}")
+
+        # One more try, because a gap in the report stops every update of this image
         try:
-            if name == "trivy":
-                with self._trivy_lock:
-                    answer, raw = self._tools[name](folder, self._limit_s)
-            else:
-                answer, raw = self._tools[name](folder, self._limit_s)
+            answer, raw = _twice(partial(self._run, name, folder))
         except (ToolError, OSError, ValueError, KeyError) as exc:
             return ToolAnswer(name, error=f"{name}: {exc}")
 
@@ -143,32 +165,24 @@ class Scanner:
         path.write_bytes(gzip.compress(raw.encode()))
         return answer
 
-
-# === Public API ===
-
-
-def versions(scanners: tuple[str, ...]) -> dict[str, str]:
-    """Returns the version of each scanner program."""
-
-    # The number stands in the first lines
-    commands = {"trivy": "trivy", "grype": "grype", "osv": "osv-scanner"}
-    found = {}
-    for name in scanners:
-        try:
-            text = run([commands[name], "--version"], 30).out
-        except ToolError as exc:
-            text = str(exc)
-        found[name] = next((word for word in text.split() if word[:1].isdigit()), text.strip()[:80])
-    return found
+    def _run(self, name: str, folder: Path) -> tuple[ToolAnswer, str]:
+        # Only one Trivy at a time, because it locks its database
+        if name != "trivy":
+            return self._tools[name](folder, self._limit_s)
+        with self._trivy_lock:
+            return self._tools[name](folder, self._limit_s)
 
 
 # === Private Helpers ===
 
 
-def _same_place(findings: list[Finding]) -> list[Finding]:
-    # When two scanners know a flaw, one of them often knows where. A rule needs the place
-    places = {(f.id, f.package.lower()): f.path for f in findings if f.path}
-    return [replace(f, path=f.path or places.get((f.id, f.package.lower()), "")) for f in findings]
+def _twice[Answer](work: Callable[[], Answer]) -> Answer:
+    # A download or a service can break off for a moment
+    try:
+        return work()
+    except ToolError:
+        time.sleep(AGAIN_AFTER_S)
+        return work()
 
 
 def _summary(answer: ToolAnswer) -> dict[str, object]:

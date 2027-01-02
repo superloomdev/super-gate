@@ -15,14 +15,12 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from super_gate import builds, cron, names, registry, schedule
-from super_gate.docker.client import DockerError
+from super_gate import cron, names, registry, schedule
 from super_gate.main import main
 from super_gate.notify import Notifier, message
 from super_gate.settings import FORMATS, SettingsError, load
 from super_gate.state import State
-from super_gate.updates import Updates
-from tests.support import World, flaw
+from tests.support import World
 
 NOW = datetime.datetime(2026, 12, 31, 12, 0)
 
@@ -80,7 +78,8 @@ class SettingsTest(unittest.TestCase):
             json.dumps([row, {"name": "b", "docker_host": "tcp://b"}])
         )
         servers = load({"SERVERS_FILE": str(folder / "servers.json")}).servers
-        self.assertEqual((servers[0].token, servers[0].portainer_url), ("secret", "https://p"))
+        self.assertEqual((servers[0].key, servers[0].address), ("secret", "https://p"))
+        self.assertEqual([row.provider for row in servers], ["portainer", "docker"])
         self.assertNotIn("secret", repr(servers))
 
     def test_should_refuse_when_two_servers_have_one_name(self) -> None:
@@ -222,91 +221,6 @@ class ScheduleTest(unittest.TestCase):
         self.assertTrue(schedule.is_alive(path))
         path.write_text(json.dumps({"time": 0, "job": ""}))
         self.assertFalse(schedule.is_alive(path))
-
-
-class BuildsTest(unittest.TestCase):
-    """Images that a person builds."""
-
-    def setUp(self) -> None:
-        folder = Path(tempfile.mkdtemp())
-        (folder / "mine").mkdir()
-        (folder / "mine" / "Dockerfile").write_text("FROM x\n")
-        spec = {
-            "mine/app": {"host": "local", "folder": "mine", "args": {"BASE": "team/base:latest"}}
-        }
-        (folder / "builds.json").write_text(json.dumps(spec))
-        self.world = World(BUILDS_DIR=str(folder))
-        self.old = self.world.docker.add_image("mine/app", "a")
-        self.world.docker.images[self.old]["RepoDigests"] = []
-        self.world.docker.add_container("app", "mine/app:latest", self.old)
-        self.base, self.base_id = "sha256:" + "E" * 64, self.world.publish("team/base:latest", "e")
-        self.world.docker._build = self._build  # type: ignore[attr-defined]
-        self.built = 0
-
-    def _build(self, _method: str, parts: list[str], options: dict[str, str], _body: Any) -> bytes:
-        if parts != ["prune"]:
-            self.built += 1
-            self.args = json.loads(options["buildargs"])
-            self.seen = list(self.world.docker.calls)
-            new = self.world.docker.add_image("mine/app", "b")
-            self.world.docker.tags["mine/app:new"] = new
-        return b""
-
-    def test_should_build_and_install_when_the_base_is_newer(self) -> None:
-        builds.run(self.world.app, "test")
-        self.assertEqual(self.args, {"BASE": f"team/base@{self.base}"})
-        self.assertNotEqual(self.world.docker.running("app")["Image"], self.old)
-        builds.run(self.world.app, "test")
-        self.assertEqual(self.built, 1)
-
-    def test_should_fetch_the_base_first_and_delete_it_after(self) -> None:
-        # Older versions of Docker cannot fetch it during the build
-        server = self.world.app.servers["local"]
-        known = server.image
-        first = [True]
-
-        def image(ref: str) -> dict[str, Any]:
-            if first and ref.startswith("team/base@"):
-                first.clear()
-                raise DockerError("no such image", 404)
-            return known(ref)
-
-        with mock.patch.object(server, "image", image):
-            builds.run(self.world.app, "test")
-        self.assertIn("POST /images/create", self.seen)
-        self.assertNotIn(self.base_id, self.world.docker.images)
-
-    def test_should_keep_the_base_when_it_was_there_before(self) -> None:
-        builds.run(self.world.app, "test")
-        self.assertNotIn("POST /images/create", self.seen)
-        self.assertIn(self.base_id, self.world.docker.images)
-
-    def test_should_never_take_its_image_from_a_registry(self) -> None:
-        self.world.docker.images[self.old]["RepoDigests"] = ["mine/app@sha256:1"]
-        self.world.registry["mine/app:latest"] = "sha256:stranger"
-        self.assertEqual(Updates(self.world.app).run("test")["checked"], 0)
-
-    def test_should_wait_when_the_base_is_fresh(self) -> None:
-        folder = str(self.world.settings.builds_dir)
-        fresh = World(BUILDS_DIR=folder, MIN_AGE="1h")
-        fresh.docker, fresh.app.servers = self.world.docker, self.world.app.servers
-        fresh.registry["team/base:latest"] = "sha256:base"
-        builds.run(fresh.app, "test")
-        self.assertEqual(self.built, 0)
-        self.assertEqual(len(fresh.events("build.waiting")), 1)
-
-    def test_should_build_nothing_when_the_server_only_tells(self) -> None:
-        quiet = World(BUILDS_DIR=str(self.world.settings.builds_dir), MODE="notify")
-        quiet.docker, quiet.app.servers = self.world.docker, self.world.app.servers
-        quiet.registry["team/base:latest"] = "sha256:base"
-        builds.run(quiet.app, "test")
-        self.assertEqual(self.built, 0)
-
-    def test_should_keep_the_old_image_when_the_new_build_is_worse(self) -> None:
-        self.world.flaws = {"sha256:" + "b" * 64: [flaw()]}
-        builds.run(self.world.app, "test")
-        self.assertEqual(self.world.docker.running("app")["Image"], self.old)
-        self.assertEqual(self.world.notifier.sent[0][1], "Blocked: mine/app")
 
 
 class MainTest(unittest.TestCase):
